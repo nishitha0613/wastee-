@@ -1,114 +1,89 @@
 import React from 'react';
-import { Leaf, Heart } from 'lucide-react';
+import { Leaf, Heart, Shield } from 'lucide-react';
 
-export default function Footer({ onNavigate, currentRole }) {
+export default function Footer({ onNavigate, onGoAdminLogin }) {
   const handleLinkClick = (e, target) => {
     e.preventDefault();
     onNavigate(target);
   };
 
-  const isUser = currentRole === 'user';
-
   return (
     <footer className="footer">
       <div className="container">
         <div className="footer-grid">
-          {/* Brand Info */}
           <div className="footer-brand">
-            <a href="#" className="logo" onClick={(e) => handleLinkClick(e, isUser ? 'Home' : 'Dashboard')}>
-              <div className="logo-icon-wrapper">
-                <Leaf size={20} strokeWidth={2.2} />
+            <a
+              href="#home"
+              className="brand-logo"
+              onClick={(e) => handleLinkClick(e, 'Home')}
+            >
+              <div className="brand-logo-mark" style={{ border: '1px solid rgba(255,255,255,0.16)' }}>
+                <Leaf size={19} />
               </div>
               <span>EcoCycle</span>
             </a>
             <p className="footer-description">
-              A modern, community-driven platform transforming municipal waste management through intelligent scanning, reporting, and hotspot tracking.
+              Verity-powered smart waste identification, India BBMP segregation guidance, and real-time municipal pickup tracking.
             </p>
           </div>
 
-          {/* Quick Links */}
           <div>
-            <h4 className="footer-column-title">Platform Navigation</h4>
+            <h4 className="footer-column-title">Citizen Tools</h4>
             <ul className="footer-links">
-              {isUser ? (
-                <>
-                  <li>
-                    <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Home')}>Home</a>
-                  </li>
-                  <li>
-                    <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Waste Scanner')}>Waste Scanner</a>
-                  </li>
-                  <li>
-                    <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Report Waste')}>Report Waste</a>
-                  </li>
-                  <li>
-                    <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'My Reports')}>My Reports</a>
-                  </li>
-                  <li>
-                    <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Learn & Recycle')}>Learn & Recycle</a>
-                  </li>
-                </>
-              ) : (
-                <>
-                  <li>
-                    <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Dashboard')}>Dashboard</a>
-                  </li>
-                  <li>
-                    <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Waste Map')}>Waste Map</a>
-                  </li>
-                  <li>
-                    <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'All Reports')}>All Reports</a>
-                  </li>
-                  <li>
-                    <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Analytics')}>Analytics</a>
-                  </li>
-                  <li>
-                    <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Environmental Impact')}>Environmental Impact</a>
-                  </li>
-                  <li>
-                    <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Learn & Recycle')}>Learn & Recycle</a>
-                  </li>
-                </>
-              )}
+              <li>
+                <a href="#home" className="footer-link" onClick={(e) => handleLinkClick(e, 'Home')}>
+                  Home
+                </a>
+              </li>
+              <li>
+                <a href="#scanner" className="footer-link" onClick={(e) => handleLinkClick(e, 'Waste Scanner')}>
+                  Waste Scanner & Search
+                </a>
+              </li>
+              <li>
+                <a href="#report" className="footer-link" onClick={(e) => handleLinkClick(e, 'Report Waste')}>
+                  Request Collection
+                </a>
+              </li>
+              <li>
+                <a href="#my-reports" className="footer-link" onClick={(e) => handleLinkClick(e, 'My Reports')}>
+                  My Reports
+                </a>
+              </li>
             </ul>
           </div>
 
-          {/* Impact & Community */}
           <div>
-            <h4 className="footer-column-title">Community & Impact</h4>
+            <h4 className="footer-column-title">Knowledge & Access</h4>
             <ul className="footer-links">
               <li>
-                <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Recycling Guide')}>Recycling Guidelines</a>
+                <a href="#learn" className="footer-link" onClick={(e) => handleLinkClick(e, 'Learn & Recycle')}>
+                  BBMP Segregation Guide
+                </a>
               </li>
-              {!isUser ? (
-                <>
-                  <li>
-                    <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Waste Map')}>Neighborhood Hotspot Map</a>
-                  </li>
-                  <li>
-                    <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Environmental Impact')}>Environmental Impact</a>
-                  </li>
-                </>
-              ) : (
-                <li>
-                  <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Impact Report')}>2026 Impact Report</a>
-                </li>
-              )}
               <li>
-                <a href="#" className="footer-link" onClick={(e) => handleLinkClick(e, 'Support')}>Help & Support</a>
+                <a
+                  href="#admin-login"
+                  className="footer-link"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onGoAdminLogin?.();
+                  }}
+                >
+                  <Shield size={14} />
+                  <span>Admin Portal Sign In</span>
+                </a>
               </li>
             </ul>
           </div>
         </div>
 
-        {/* Footer Bottom */}
         <div className="footer-bottom">
-          <div>
-            &copy; {new Date().getFullYear()} EcoCycle Sustainability Inc. All rights reserved.
-          </div>
+          <div>&copy; {new Date().getFullYear()} EcoCycle Sustainability Platform. All rights reserved.</div>
           <div className="sustainability-note">
-            <Heart size={15} style={{ fill: '#6E8B74', stroke: '#5B7861' }} />
-            <span>Building cleaner, sustainable communities everywhere.</span>
+            <Heart size={15} style={{ fill: 'var(--coral-500)', stroke: 'var(--coral-500)' }} />
+            <span>Built for cleaner, safer Indian neighborhoods.</span>
           </div>
         </div>
       </div>

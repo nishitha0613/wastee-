@@ -1,24 +1,153 @@
-import React, { useState, useRef } from 'react';
-import { 
-  UploadCloud, 
-  Image as ImageIcon, 
-  Sparkles, 
-  CheckCircle, 
-  RefreshCw, 
-  Trash2, 
-  ShieldCheck, 
-  ArrowRight,
-  MapPin,
-  AlertCircle,
-  Leaf,
-  Info,
-  Cpu,
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  UploadCloud,
+  Camera,
+  Sparkles,
+  CheckCircle2,
   XCircle,
-  AlertTriangle
+  AlertTriangle,
+  AlertCircle,
+  Search,
+  RefreshCw,
+  Trash2,
+  ArrowRight,
+  Leaf,
+  Flag,
+  Info,
+  ShieldAlert,
 } from 'lucide-react';
 import { wasteApi, getImageUrl } from '../services/api';
+import { getBbmpTone, normalizeGuidance } from '../utils/formatters';
+import {
+  Badge,
+  Button,
+  Card,
+  ConfidenceMeter,
+  EmptyState,
+  GlassPanel,
+  Input,
+  Mascot,
+  Modal,
+  Select,
+  Skeleton,
+  Textarea,
+} from './ui';
+
+function extractGuidanceFields(res) {
+  const guidance = normalizeGuidance(res?.guidance || res?.recommendation) || {};
+  const kbMatch = res?.kb_match && typeof res.kb_match === 'object' ? res.kb_match : null;
+
+  const wasteType = res?.waste_type || kbMatch?.waste_type || 'Other';
+  const fineClass = res?.fine_class || res?.subtype || guidance?.subtype || kbMatch?.item || null;
+  const category = guidance?.category || res?.category || kbMatch?.category || wasteType;
+  const indiaBin =
+    res?.india_bin ||
+    kbMatch?.india_bin ||
+    guidance?.india_bin ||
+    res?.recommended_bin ||
+    guidance?.recommended_bin ||
+    guidance?.bin ||
+    'Verification Required';
+
+  const disposalMethod =
+    guidance?.disposal_method ||
+    guidance?.recommendation ||
+    guidance?.primary_method ||
+    kbMatch?.disposal_method ||
+    `Follow local BBMP sorting guidelines for ${wasteType}.`;
+
+  const dos =
+    guidance?.do ||
+    guidance?.action_steps ||
+    kbMatch?.do ||
+    ['Segregate cleanly at source before disposal.'];
+
+  const donts =
+    guidance?.dont ||
+    guidance?.precautions ||
+    kbMatch?.dont ||
+    [];
+
+  const recyclingMethods =
+    guidance?.recycling_methods || kbMatch?.recycling_methods || [];
+
+  const environmentalImpact =
+    guidance?.environmental_impact ||
+    kbMatch?.environmental_impact ||
+    `Properly routing ${String(wasteType).toLowerCase()} waste prevents landfill contamination and improves recovery rates.`;
+
+  const indiaNotes =
+    kbMatch?.india_notes ||
+    kbMatch?.local_notes ||
+    kbMatch?.notes ||
+    guidance?.india_notes ||
+    null;
+
+  const top3Raw = res?.top_3_predictions || res?.top3 || res?.top_predictions || res?.predictions || [];
+  const top3 = Array.isArray(top3Raw) ? top3Raw.slice(0, 3) : [];
+
+  const hazardWarning = res?.hazard_warning || null;
+
+  return {
+    id: res?.id,
+    wasteType,
+    fineClass,
+    category,
+    indiaBin,
+    confidence: typeof res?.confidence === 'number' ? res.confidence : 0,
+    isLowConfidence: Boolean(res?.is_low_confidence),
+    message: res?.message || null,
+    modelUsed: res?.model_used || null,
+    imagePath: res?.image_path || null,
+    disposalMethod,
+    dos: Array.isArray(dos) ? dos : [],
+    donts: Array.isArray(donts) ? donts : [],
+    recyclingMethods: Array.isArray(recyclingMethods) ? recyclingMethods : [],
+    environmentalImpact,
+    indiaNotes,
+    kbMatch,
+    top3,
+    hazardWarning,
+    guidance,
+  };
+}
+
+function normalizeTaxonomyOptions(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw.map((item) =>
+      typeof item === 'string'
+        ? { label: item, value: item, wasteType: item }
+        : {
+            label: item.display_name || item.fine_class || item.name || item.label || item.id,
+            value: item.fine_class || item.class_name || item.id || item.name,
+            wasteType: item.waste_type || item.category || item.coarse_category || 'Other',
+          }
+    );
+  }
+  if (Array.isArray(raw.classes)) {
+    return normalizeTaxonomyOptions(raw.classes);
+  }
+  if (Array.isArray(raw.items)) {
+    return normalizeTaxonomyOptions(raw.items);
+  }
+  if (raw.taxonomy && typeof raw.taxonomy === 'object') {
+    const out = [];
+    Object.entries(raw.taxonomy).forEach(([cat, children]) => {
+      if (Array.isArray(children)) {
+        children.forEach((child) => {
+          const val = typeof child === 'string' ? child : child.fine_class || child.name;
+          out.push({ label: `${val} (${cat})`, value: val, wasteType: cat });
+        });
+      }
+    });
+    return out;
+  }
+  return [];
+}
 
 export default function WasteScanner({ onNavigateToReport }) {
+  // Photo scan state
   const [selectedFile, setSelectedFile] = useState(null);
   const [selectedImage, setSelectedImage] = useState(null);
   const [imageName, setImageName] = useState('');
@@ -27,151 +156,78 @@ export default function WasteScanner({ onNavigateToReport }) {
   const [scanResult, setScanResult] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
   const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
+
+  // Text item search state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [selectedSearchItem, setSelectedSearchItem] = useState(null);
+
+  // Correction / Feedback modal state
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [taxonomyOptions, setTaxonomyOptions] = useState([]);
+  const [taxonomyLoading, setTaxonomyLoading] = useState(false);
+  const [correctedClass, setCorrectedClass] = useState('');
+  const [feedbackNotes, setFeedbackNotes] = useState('');
+  const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+  const [feedbackNotice, setFeedbackNotice] = useState(null);
 
   const handleFileSelect = (file) => {
-    if (file && (file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(file.name))) {
+    if (!file) return;
+    if (file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(file.name)) {
       setSelectedFile(file);
-      const imageUrl = URL.createObjectURL(file);
-      setSelectedImage(imageUrl);
+      setSelectedImage(URL.createObjectURL(file));
       setImageName(file.name);
       setScanResult(null);
       setErrorMessage('');
-    } else if (file) {
+      setFeedbackNotice(null);
+    } else {
       setErrorMessage('Unsupported file format. Please upload JPG, PNG, or WEBP.');
     }
   };
 
-  const handleDragOver = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragActive(true);
-  };
-
-  const handleDragLeave = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragActive(false);
-  };
-
-  const handleDrop = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragActive(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handleFileSelect(e.dataTransfer.files[0]);
-    }
-  };
-
-  const handleBrowseClick = () => {
-    if (fileInputRef.current) {
-      fileInputRef.current.click();
-    }
-  };
-
-  // Convert demo sample images to real File objects so real API can be called
   const handleSampleSelect = async (samplePath, name) => {
     try {
       setSelectedImage(samplePath);
       setImageName(name);
       setScanResult(null);
       setErrorMessage('');
-
-      // Fetch sample asset as blob
+      setFeedbackNotice(null);
       const res = await fetch(samplePath);
       const blob = await res.blob();
-      const ext = name.endsWith('.png') ? 'image/png' : 'image/jpeg';
-      const file = new File([blob], name, { type: ext });
+      const file = new File([blob], name, { type: blob.type || 'image/jpeg' });
       setSelectedFile(file);
-    } catch (e) {
-      console.warn('Failed to load sample image file:', e);
+    } catch {
       setSelectedFile(null);
+      setErrorMessage('Failed to load sample image.');
     }
   };
 
   const handleAnalyze = async () => {
     if (!selectedFile && !selectedImage) {
-      setErrorMessage('No image selected. Please choose or upload a photo first.');
+      setErrorMessage('Please choose or capture a waste image first.');
       return;
     }
-
     setErrorMessage('');
     setIsAnalyzing(true);
+    setFeedbackNotice(null);
 
     try {
       let fileToUpload = selectedFile;
-
-      // If sample was selected without pre-converting, convert now
       if (!fileToUpload && selectedImage) {
         const res = await fetch(selectedImage);
         const blob = await res.blob();
-        fileToUpload = new File([blob], imageName || 'sample-waste.jpg', { type: blob.type || 'image/jpeg' });
+        fileToUpload = new File([blob], imageName || 'waste-item.jpg', {
+          type: blob.type || 'image/jpeg',
+        });
       }
-
-      // Real API call to FastAPI backend
       const res = await wasteApi.identify(fileToUpload);
-
-      const confidenceVal = typeof res.confidence === 'number' ? res.confidence : 0;
-      const confidencePct = `${Math.round(confidenceVal * 100)}%`;
-
-      // Standard fallback category-to-bin mappings
-      const categoryBinFallback = {
-        'Plastic': 'Dry Waste / Plastic Recycling',
-        'Paper': 'Paper Recycling',
-        'Glass': 'Glass Recycling',
-        'Metal': 'Metal Recycling',
-        'Organic': 'Wet Waste / Composting',
-        'E-Waste': 'Authorized E-waste Collection',
-        'Hazardous': 'Appropriate Authorized Special Collection',
-        'Other': 'Verification Required'
-      };
-
-      const categoryNameFallback = {
-        'Plastic': 'Recyclable Waste',
-        'Paper': 'Recyclable Waste',
-        'Glass': 'Recyclable Waste',
-        'Metal': 'Recyclable Waste',
-        'Organic': 'Organic / Compostable Waste',
-        'E-Waste': 'Electronic Waste',
-        'Hazardous': 'Hazardous Waste',
-        'Other': 'Unidentified / Other'
-      };
-
-      const binRecommendation = res.guidance?.recommended_bin || res.recommended_bin || res.guidance?.bin || categoryBinFallback[res.waste_type] || 'Verification Required';
-      const category = res.guidance?.category || res.category || categoryNameFallback[res.waste_type] || 'Recyclable Waste';
-      const subtype = res.guidance?.subtype || res.subtype || null;
-
-      const whyClassification = res.guidance?.primary_method || res.guidance?.recommendation || res.guidance?.disposal_method || `Disposal recommendation for ${res.waste_type}.`;
-      const recyclingMethods = res.guidance?.recycling_methods || res.recommendation?.recycling_methods || [];
-      const howToDispose = res.guidance?.action_steps || res.guidance?.do || [
-        'Follow local waste segregation guidelines.',
-        'Ensure material is sorted cleanly before disposal.'
-      ];
-      const donts = res.guidance?.precautions || res.guidance?.dont || [];
-      const environmentalTip = res.guidance?.environmental_impact || `Proper handling of ${res.waste_type.toLowerCase()} waste diverts recyclable materials from landfills and protects local ecosystems.`;
-
-      setScanResult({
-        id: res.id,
-        type: res.waste_type,
-        category,
-        subtype,
-        confidence: confidencePct,
-        confidencePercent: `${Math.round(confidenceVal * 100)}%`,
-        bin: binRecommendation,
-        imagePath: res.image_path,
-        guidance: res.guidance,
-        recommendation: res.recommendation,
-        recyclingMethods,
-        isLowConfidence: res.is_low_confidence || false,
-        message: res.message || null,
-        modelUsed: res.model_used || null,
-        whyClassification,
-        howToDispose,
-        donts,
-        environmentalTip,
-      });
+      setScanResult(extractGuidanceFields(res));
     } catch (err) {
-      console.error('Identification failed:', err);
-      setErrorMessage(err.message || 'AI Waste classification failed. Please check backend connection.');
+      setErrorMessage(err.message || 'Waste classification failed. Please try again.');
     } finally {
       setIsAnalyzing(false);
     }
@@ -182,369 +238,715 @@ export default function WasteScanner({ onNavigateToReport }) {
     setSelectedImage(null);
     setImageName('');
     setScanResult(null);
-    setIsAnalyzing(false);
     setErrorMessage('');
+    setFeedbackNotice(null);
   };
 
-  const handleForwardToReport = () => {
-    if (onNavigateToReport) {
-      onNavigateToReport({
-        wasteReportId: scanResult?.id,
-        photo: getImageUrl(scanResult?.imagePath) || selectedImage,
-        photoName: imageName || 'scanned-waste-item.jpg',
-        wasteType: scanResult?.type || 'Plastic',
-        guidance: scanResult?.guidance,
-        description: `Identified as ${scanResult?.type} (${scanResult?.confidence} confidence). Recommended for ${scanResult?.bin}. ${scanResult?.whyClassification || ''}`
-      });
+  const handleItemSearch = async (e) => {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    if (!q) return;
+
+    setSearchLoading(true);
+    setSearchError('');
+    setHasSearched(true);
+    setSelectedSearchItem(null);
+
+    try {
+      const res = await wasteApi.search(q, 12);
+      const items = Array.isArray(res) ? res : res?.results || res?.items || [];
+      setSearchResults(items);
+      if (items.length > 0) {
+        setSelectedSearchItem(items[0]);
+      }
+    } catch (err) {
+      setSearchError(err.message || 'Search endpoint unavailable right now.');
+      setSearchResults([]);
+    } finally {
+      setSearchLoading(false);
     }
   };
 
+  const openCorrectionModal = async (preselectedClass = '') => {
+    setFeedbackOpen(true);
+    setCorrectedClass(preselectedClass);
+    setFeedbackNotes('');
+    if (taxonomyOptions.length === 0) {
+      setTaxonomyLoading(true);
+      try {
+        const tax = await wasteApi.getTaxonomy();
+        const opts = normalizeTaxonomyOptions(tax);
+        setTaxonomyOptions(opts);
+        if (!preselectedClass && opts.length > 0) {
+          setCorrectedClass(opts[0].value);
+        }
+      } catch {
+        setTaxonomyOptions([
+          { label: 'Plastic', value: 'Plastic', wasteType: 'Plastic' },
+          { label: 'Paper', value: 'Paper', wasteType: 'Paper' },
+          { label: 'Glass', value: 'Glass', wasteType: 'Glass' },
+          { label: 'Metal', value: 'Metal', wasteType: 'Metal' },
+          { label: 'Organic', value: 'Organic', wasteType: 'Organic' },
+          { label: 'E-Waste', value: 'E-Waste', wasteType: 'E-Waste' },
+          { label: 'Hazardous', value: 'Hazardous', wasteType: 'Hazardous' },
+        ]);
+      } finally {
+        setTaxonomyLoading(false);
+      }
+    }
+  };
+
+  const handleConfirmAlternative = async (altLabel) => {
+    if (!scanResult?.id) return;
+    setFeedbackSubmitting(true);
+    try {
+      await wasteApi.submitFeedback(scanResult.id, {
+        corrected_class: altLabel,
+        corrected_waste_type: altLabel,
+        notes: 'Confirmed from top-3 low-confidence alternatives.',
+      });
+      setFeedbackNotice({
+        type: 'success',
+        text: `Thank you! Confirmed item as "${altLabel}" for model improvement.`,
+      });
+    } catch (err) {
+      setFeedbackNotice({
+        type: 'error',
+        text: err.message || 'Could not record confirmation.',
+      });
+    } finally {
+      setFeedbackSubmitting(false);
+    }
+  };
+
+  const handleSubmitFeedback = async (e) => {
+    e.preventDefault();
+    if (!scanResult?.id || !correctedClass) return;
+    setFeedbackSubmitting(true);
+    const chosen = taxonomyOptions.find((o) => o.value === correctedClass);
+    try {
+      await wasteApi.submitFeedback(scanResult.id, {
+        corrected_class: correctedClass,
+        corrected_waste_type: chosen?.wasteType || correctedClass,
+        notes: feedbackNotes.trim() || undefined,
+      });
+      setFeedbackNotice({
+        type: 'success',
+        text: `Correction submitted ("${correctedClass}"). An administrator will review it.`,
+      });
+      setFeedbackOpen(false);
+    } catch (err) {
+      setFeedbackNotice({
+        type: 'error',
+        text: err.message || 'Failed to submit correction.',
+      });
+    } finally {
+      setFeedbackSubmitting(false);
+    }
+  };
+
+  // Clear object URLs on unmount
+  useEffect(() => {
+    return () => {
+      if (selectedImage && selectedImage.startsWith('blob:')) {
+        URL.revokeObjectURL(selectedImage);
+      }
+    };
+  }, [selectedImage]);
+
+  const handleForwardToReport = () => {
+    if (!onNavigateToReport || !scanResult) return;
+    onNavigateToReport({
+      wasteReportId: scanResult.id,
+      photo: getImageUrl(scanResult.imagePath) || selectedImage,
+      photoName: imageName || 'scanned-waste.jpg',
+      wasteType: scanResult.wasteType,
+      guidance: scanResult.guidance,
+      description: `AI Scan #${scanResult.id}: ${scanResult.fineClass || scanResult.wasteType} (${Math.round(scanResult.confidence * 100)}% confidence). Stream: ${scanResult.indiaBin}.`,
+    });
+  };
+
   return (
-    <section className="scanner-section">
-      <div className="container scanner-container">
-        {/* Page Heading & Subtitle */}
-        <div className="scanner-header">
-          <div className="badge-pill">
-            <Sparkles size={14} />
-            <span>AI Waste Classification</span>
+    <section className="page-section">
+      <div className="container">
+        <div className="page-header-row">
+          <div>
+            <Badge tone="coral" dot={false} style={{ marginBottom: '0.65rem' }}>
+              <Sparkles size={14} />
+              <span>AI Classification & Disposal Search</span>
+            </Badge>
+            <h1 className="page-title">Waste Scanner</h1>
+            <p className="subheading" style={{ marginTop: '0.35rem', maxWidth: 620 }}>
+              Upload a photo, snap with your camera, or search any item by name for instant India BBMP disposal guidance.
+            </p>
           </div>
-          <h1 className="page-title">Identify Your Waste</h1>
-          <p className="subheading" style={{ maxWidth: '580px' }}>
-            Upload a photo and find out how to dispose of it responsibly using AI guidance.
-          </p>
+          {scanResult && (
+            <Button variant="secondary" onClick={handleReset}>
+              <RefreshCw size={15} />
+              <span>Scan Another Item</span>
+            </Button>
+          )}
         </div>
 
-        {/* Error Notification Banner */}
+        {/* Item Search Bar (No photo required) */}
+        <GlassPanel style={{ marginBottom: '1.75rem' }}>
+          <form
+            onSubmit={handleItemSearch}
+            style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'flex-end' }}
+          >
+            <div style={{ flex: 1, minWidth: 240 }}>
+              <Input
+                label="Type an item name (no photo needed)"
+                icon={Search}
+                placeholder="e.g., blister pack, coconut shell, lithium battery, milk packet..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+            <Button type="submit" variant="primary" loading={searchLoading}>
+              <Search size={16} />
+              <span>Look Up Disposal</span>
+            </Button>
+          </form>
+
+          {searchError && (
+            <div className="ui-alert ui-alert-error" style={{ marginTop: '1rem' }}>
+              <AlertCircle size={18} style={{ flexShrink: 0 }} />
+              <span>{searchError}</span>
+            </div>
+          )}
+
+          {searchLoading && (
+            <div style={{ marginTop: '1rem', display: 'grid', gap: '0.5rem' }}>
+              <Skeleton height={22} width="45%" />
+              <Skeleton height={16} width="75%" />
+            </div>
+          )}
+
+          {!searchLoading && hasSearched && !searchError && searchResults.length === 0 && (
+            <div style={{ marginTop: '1rem' }}>
+              <EmptyState
+                icon={Search}
+                title={`No matching item for "${searchQuery}"`}
+                description="Try a simpler keyword like 'battery', 'bottle', 'carton', or upload a photo below."
+              />
+            </div>
+          )}
+
+          {!searchLoading && searchResults.length > 0 && (
+            <div style={{ marginTop: '1.25rem', display: 'grid', gap: '1rem' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                {searchResults.map((item, idx) => {
+                  const title = item.item || item.name || item.fine_class || `Result ${idx + 1}`;
+                  const isSelected = selectedSearchItem === item;
+                  return (
+                    <button
+                      key={`${title}-${idx}`}
+                      type="button"
+                      onClick={() => setSelectedSearchItem(item)}
+                      className={`ui-btn ui-btn-sm ${isSelected ? 'ui-btn-primary' : 'ui-btn-secondary'}`}
+                    >
+                      {title}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedSearchItem && (
+                <Card style={{ background: 'var(--cream-50)' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                    <div>
+                      <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>
+                        {selectedSearchItem.item || selectedSearchItem.name || selectedSearchItem.fine_class}
+                      </h3>
+                      <span className="text-muted" style={{ fontSize: '0.85rem' }}>
+                        Category: {selectedSearchItem.waste_type || selectedSearchItem.category || 'General'}
+                      </span>
+                    </div>
+                    <Badge tone={getBbmpTone(selectedSearchItem.india_bin || selectedSearchItem.recommended_bin)}>
+                      {selectedSearchItem.india_bin || selectedSearchItem.recommended_bin || 'BBMP Stream'}
+                    </Badge>
+                  </div>
+                  <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
+                    {selectedSearchItem.disposal_method || selectedSearchItem.guidance || selectedSearchItem.notes || 'Follow stream-specific disposal guidelines.'}
+                  </p>
+                  {Array.isArray(selectedSearchItem.do) && selectedSearchItem.do.length > 0 && (
+                    <ul className="guidance-list">
+                      {selectedSearchItem.do.map((step, i) => (
+                        <li key={i}>
+                          <CheckCircle2 size={15} className="text-eco" style={{ flexShrink: 0, marginTop: 3 }} />
+                          <span>{step}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+              )}
+            </div>
+          )}
+        </GlassPanel>
+
         {errorMessage && (
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.6rem',
-            backgroundColor: '#FDF7F7',
-            border: '1.5px solid #EAC8C8',
-            color: '#A83B3B',
-            padding: '0.85rem 1.25rem',
-            borderRadius: 'var(--radius-sm)',
-            marginBottom: '1.5rem',
-            fontSize: '0.9rem',
-            fontWeight: 500
-          }}>
-            <AlertCircle size={18} style={{ flexShrink: 0 }} />
+          <div className="ui-alert ui-alert-error" style={{ marginBottom: '1.25rem' }} role="alert">
+            <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
             <span>{errorMessage}</span>
           </div>
         )}
 
-        {/* Hidden File Input */}
-        <input 
-          type="file" 
-          ref={fileInputRef} 
-          style={{ display: 'none' }} 
+        {feedbackNotice && (
+          <div
+            className={`ui-alert ${feedbackNotice.type === 'success' ? 'ui-alert-success' : 'ui-alert-error'}`}
+            style={{ marginBottom: '1.25rem' }}
+          >
+            {feedbackNotice.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+            <span>{feedbackNotice.text}</span>
+          </div>
+        )}
+
+        {/* Hidden file & mobile camera inputs */}
+        <input
+          type="file"
+          ref={fileInputRef}
+          style={{ display: 'none' }}
           accept="image/jpeg,image/png,image/webp"
-          onChange={(e) => {
-            if (e.target.files && e.target.files[0]) {
-              handleFileSelect(e.target.files[0]);
-            }
-          }}
+          onChange={(e) => e.target.files?.[0] && handleFileSelect(e.target.files[0])}
+        />
+        <input
+          type="file"
+          ref={cameraInputRef}
+          style={{ display: 'none' }}
+          accept="image/*"
+          capture="environment"
+          onChange={(e) => e.target.files?.[0] && handleFileSelect(e.target.files[0])}
         />
 
-        {/* STATE 1: Upload Prompt & Drag Drop Area */}
+        {/* Upload State */}
         {!selectedImage && (
-          <div 
-            className={`scanner-upload-card ${dragActive ? 'drag-active' : ''}`}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            onClick={handleBrowseClick}
-            style={{ cursor: 'pointer' }}
-          >
-            <div className="upload-icon-wrapper">
-              <UploadCloud size={38} strokeWidth={1.8} />
-            </div>
-
-            <div className="upload-instructions">
-              <div className="upload-main-text">
-                Drop your photo here, or <span className="browse-link">browse files</span>
-              </div>
-              <div className="upload-subtext">
-                Supports JPG, PNG, WEBP (Max 5MB)
-              </div>
-            </div>
-
-            {/* Quick Demo Samples */}
-            <div 
-              className="sample-chips-row" 
-              onClick={(e) => e.stopPropagation()}
+          <GlassPanel>
+            <div
+              className={`scanner-dropzone ${dragActive ? 'drag-active' : ''}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+                if (e.dataTransfer.files?.[0]) handleFileSelect(e.dataTransfer.files[0]);
+              }}
+              onClick={() => fileInputRef.current?.click()}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
+              }}
+              aria-label="Upload waste image"
             >
-              <span className="sample-label">Or try a test image:</span>
-              <button 
-                type="button" 
-                className="chip-btn"
-                onClick={() => handleSampleSelect('/sample-bottle.jpg', 'plastic-water-bottle.jpg')}
-              >
-                <span>Plastic Bottle</span>
-              </button>
-              <button 
-                type="button" 
-                className="chip-btn"
-                onClick={() => handleSampleSelect('/sample-report-waste.jpg', 'mixed-carton-waste.jpg')}
-              >
-                <span>Mixed Paper</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* STATE 2: Image Selected, Pending Analysis */}
-        {selectedImage && !scanResult && !isAnalyzing && (
-          <div className="scanner-preview-card">
-            <div className="preview-image-box">
-              <img src={selectedImage} alt="Selected waste preview" />
-            </div>
-
-            <div className="preview-info-row">
-              <div className="preview-filename">
-                <ImageIcon size={16} />
-                <span>{imageName || 'waste-upload.jpg'}</span>
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem' }}>
+                <div className="stat-icon-box" style={{ width: 64, height: 64, borderRadius: 20 }}>
+                  <UploadCloud size={30} />
+                </div>
               </div>
-              <span className="badge-pill" style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}>
-                Ready to Classify
-              </span>
-            </div>
-
-            <div className="preview-actions">
-              <button 
-                type="button" 
-                className="btn btn-secondary"
-                onClick={handleReset}
-              >
-                <Trash2 size={16} />
-                <span>Remove</span>
-              </button>
-
-              <button 
-                type="button" 
-                className="btn btn-primary"
-                onClick={handleAnalyze}
-              >
-                <Sparkles size={18} />
-                <span>Analyze with AI</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* STATE 3: Loading Analysis State */}
-        {isAnalyzing && (
-          <div className="analysis-loader">
-            <div className="spinner-sage"></div>
-            <div>
-              <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                Analyzing your waste with AI...
-              </h3>
-              <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>
-                Classifying material and retrieving structured disposal guidance...
+              <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+                Drop your waste photo here, or browse
+              </h2>
+              <p className="text-muted" style={{ fontSize: '0.88rem', marginBottom: '1.25rem' }}>
+                Supports JPG, PNG, WEBP up to 5 MB
               </p>
+
+              <div
+                style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0.75rem' }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <Button variant="primary" onClick={() => fileInputRef.current?.click()}>
+                  <UploadCloud size={16} />
+                  <span>Browse Image</span>
+                </Button>
+                <Button variant="coral" onClick={() => cameraInputRef.current?.click()}>
+                  <Camera size={16} />
+                  <span>Use Camera</span>
+                </Button>
+              </div>
+
+              <div
+                style={{
+                  marginTop: '1.5rem',
+                  paddingTop: '1.1rem',
+                  borderTop: '1px solid rgba(15, 23, 42, 0.08)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem',
+                }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <span className="text-muted" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Try a sample photo:
+                </span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handleSampleSelect('/sample-bottle.jpg', 'sample-bottle.jpg')}
+                >
+                  Plastic Bottle
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handleSampleSelect('/sample-ewaste.jpg', 'sample-ewaste.jpg')}
+                >
+                  E-Waste
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handleSampleSelect('/sample-report-waste.jpg', 'sample-mixed.jpg')}
+                >
+                  Mixed Packaging
+                </Button>
+              </div>
             </div>
-          </div>
+          </GlassPanel>
         )}
 
-        {/* STATE 4: Scan Result Display */}
-        {scanResult && (
-          <div className="results-card-wrapper">
-            {/* Low-Confidence Advisory Alert */}
-            {scanResult.isLowConfidence && (
-              <div style={{
+        {/* Preview Pending Analysis */}
+        {selectedImage && !isAnalyzing && !scanResult && (
+          <Card style={{ maxWidth: 640, margin: '0 auto' }}>
+            <img src={selectedImage} alt="Selected waste preview" className="scanner-preview-img" />
+            <div
+              style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: '0.65rem',
-                backgroundColor: '#FFFBEB',
-                border: '1.5px solid #FCD34D',
-                color: '#92400E',
-                borderRadius: 'var(--radius-sm)',
-                padding: '0.9rem 1.25rem',
-                marginBottom: '1rem',
-                fontSize: '0.9rem',
-                fontWeight: 500
-              }}>
-                <AlertTriangle size={20} style={{ flexShrink: 0, color: '#D97706' }} />
-                <span>{scanResult.message || 'AI confidence is below verification threshold. Waste categorized as "Other". Please verify packaging or request collection.'}</span>
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.75rem',
+                marginTop: '1.15rem',
+              }}
+            >
+              <span className="text-muted" style={{ fontSize: '0.88rem', fontWeight: 600 }}>
+                {imageName}
+              </span>
+              <div style={{ display: 'flex', gap: '0.65rem' }}>
+                <Button variant="secondary" onClick={handleReset}>
+                  <Trash2 size={15} />
+                  <span>Remove</span>
+                </Button>
+                <Button variant="coral" onClick={handleAnalyze}>
+                  <Sparkles size={16} />
+                  <span>Analyze with Eco-Bot</span>
+                </Button>
+              </div>
+            </div>
+          </Card>
+        )}
+
+        {/* Animated Analyzing State */}
+        {isAnalyzing && (
+          <GlassPanel style={{ maxWidth: 560, margin: '0 auto', textAlign: 'center', padding: '2.75rem 1.5rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem' }}>
+              <Mascot state="thinking" size={92} className="animate-float" />
+            </div>
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Eco-Bot is inspecting your item...</h2>
+            <p className="text-muted" style={{ marginTop: '0.45rem', fontSize: '0.92rem' }}>
+              Running calibrated ONNX vision inference, checking hazard flags, and matching BBMP rules.
+            </p>
+          </GlassPanel>
+        )}
+
+        {/* Result View */}
+        {scanResult && (
+          <div style={{ display: 'grid', gap: '1.25rem' }}>
+            {/* Hazard Warning Banner */}
+            {scanResult.hazardWarning?.triggered && (
+              <div className="ui-alert ui-alert-error" role="alert">
+                <ShieldAlert size={22} style={{ flexShrink: 0, marginTop: 2 }} />
+                <div>
+                  <strong style={{ display: 'block', marginBottom: '0.2rem' }}>
+                    Hazard Safety Alert: {scanResult.hazardWarning.label || scanResult.wasteType}
+                  </strong>
+                  <span>
+                    {scanResult.hazardWarning.message ||
+                      'This item may contain toxic, flammable, or sharp components. Do not place in regular wet or dry bins.'}
+                  </span>
+                </div>
               </div>
             )}
 
-            {/* 1. Main AI Analysis Result Card */}
-            <div className="result-main-card">
-              <div className="result-thumbnail">
-                <img src={getImageUrl(scanResult.imagePath) || selectedImage} alt="Analyzed waste material" />
-              </div>
-
-              <div className="result-details">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <span className="badge-pill" style={{ backgroundColor: 'var(--bg-sage-light)' }}>
-                    <ShieldCheck size={15} />
-                    <span>Backend Verified AI Result</span>
+            {/* Low-Confidence Advisory & Confirm-from-Top-3 */}
+            {scanResult.isLowConfidence && (
+              <div className="ui-alert ui-alert-warning" role="status">
+                <AlertTriangle size={20} style={{ flexShrink: 0, marginTop: 2 }} />
+                <div style={{ flex: 1 }}>
+                  <strong style={{ display: 'block', marginBottom: '0.25rem' }}>
+                    Low Confidence — Please confirm which item best matches
+                  </strong>
+                  <span>
+                    {scanResult.message ||
+                      'Our classifier is uncertain. Select the closest match from the top predictions below or submit a correction.'}
                   </span>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.02em' }}>
-                    Report #{scanResult.id}
-                  </span>
-                </div>
-
-                {/* Metric Grid: Waste Type, Category, Confidence */}
-                <div className="result-metric-grid">
-                  <div className="result-metric-box">
-                    <div className="metric-label">Waste Type</div>
-                    <div className="metric-value">{scanResult.type}</div>
-                    {scanResult.subtype && (
-                      <div style={{ fontSize: '0.75rem', color: 'var(--brand-sage, #55755C)', fontWeight: 600, marginTop: '0.25rem' }}>
-                        {scanResult.subtype}
-                      </div>
-                    )}
-                  </div>
-                  <div className="result-metric-box">
-                    <div className="metric-label">Category</div>
-                    <div className="metric-value">{scanResult.category}</div>
-                  </div>
-                  <div className="result-metric-box">
-                    <div className="metric-label">Confidence</div>
-                    <div className="metric-value">{scanResult.confidence}</div>
-                  </div>
-                </div>
-
-                {/* Recommended Bin Box */}
-                <div className="bin-highlight-box">
-                  <div>
-                    <div className="bin-highlight-title">Recommended Stream / Bin</div>
-                    <div className="bin-highlight-name">{scanResult.bin}</div>
-                  </div>
-                  <CheckCircle size={24} className="text-sage-accent" />
-                </div>
-
-                {/* Confidence Progress Bar */}
-                <div className="confidence-meter-box">
-                  <div className="confidence-meter-header">
-                    <span className="confidence-meter-label">
-                      <Sparkles size={14} className="text-sage-accent" />
-                      <span>AI Confidence Score</span>
-                    </span>
-                    <span className="confidence-meter-value">{scanResult.confidence} confidence</span>
-                  </div>
-                  <div className="confidence-track">
-                    <div 
-                      className="confidence-fill" 
-                      style={{ width: scanResult.confidencePercent || '94%' }} 
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Section: Disposal Method */}
-            <div className="why-classification-card">
-              <div className="why-classification-header">
-                <Info size={18} className="text-sage-accent" />
-                <span>Disposal Recommendation</span>
-              </div>
-              <p className="why-classification-text">
-                {scanResult.whyClassification}
-              </p>
-            </div>
-
-            {/* Section: Recycling / Disposal Methods */}
-            {scanResult.recyclingMethods && scanResult.recyclingMethods.length > 0 && (
-              <div className="disposal-guide-card" style={{ borderLeft: '4px solid var(--brand-sage, #55755C)' }}>
-                <h3 className="guide-title">
-                  <RefreshCw size={20} className="text-sage-accent" />
-                  <span>RECYCLING / DISPOSAL METHODS</span>
-                </h3>
-
-                <ul className="guide-list">
-                  {scanResult.recyclingMethods.map((method, idx) => (
-                    <li key={idx} className="guide-item">
-                      <div className="guide-icon-bullet">
-                        <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>{idx + 1}</span>
-                      </div>
-                      <span>{method}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {/* Section: Actionable Dos */}
-            <div className="disposal-guide-card">
-              <h3 className="guide-title">
-                <CheckCircle size={20} className="text-sage-accent" />
-                <span>Recommended Action Steps</span>
-              </h3>
-
-              <ul className="guide-list">
-                {scanResult.howToDispose.map((step, idx) => (
-                  <li key={idx} className="guide-item">
-                    <div className="guide-icon-bullet">
-                      <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>{idx + 1}</span>
+                  {scanResult.top3.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.75rem' }}>
+                      {scanResult.top3.map((pred, i) => {
+                        const label = pred.fine_class || pred.class || pred.label || pred.waste_type || `Option ${i + 1}`;
+                        return (
+                          <Button
+                            key={`${label}-${i}`}
+                            variant="secondary"
+                            size="sm"
+                            disabled={feedbackSubmitting}
+                            onClick={() => handleConfirmAlternative(label)}
+                          >
+                            Confirm: {label}
+                          </Button>
+                        );
+                      })}
                     </div>
-                    <span>{step}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Section: Don'ts (if provided) */}
-            {scanResult.donts && scanResult.donts.length > 0 && (
-              <div className="disposal-guide-card" style={{ borderLeft: '4px solid #D9534F' }}>
-                <h3 className="guide-title" style={{ color: '#A83B3B' }}>
-                  <XCircle size={20} color="#D9534F" />
-                  <span>Important Precautions (What to Avoid)</span>
-                </h3>
-
-                <ul className="guide-list">
-                  {scanResult.donts.map((warning, idx) => (
-                    <li key={idx} className="guide-item">
-                      <div className="guide-icon-bullet" style={{ backgroundColor: '#FDF2F2', color: '#D9534F' }}>
-                        <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>!</span>
-                      </div>
-                      <span style={{ color: '#555' }}>{warning}</span>
-                    </li>
-                  ))}
-                </ul>
+                  )}
+                </div>
               </div>
             )}
 
-            {/* Section: Environmental Tip */}
-            <div className="environmental-tip-card">
-              <div className="environmental-tip-icon-wrap">
-                <Leaf size={18} strokeWidth={2.2} />
-              </div>
-              <div className="environmental-tip-content">
-                <div className="environmental-tip-title">Environmental Impact</div>
-                <p className="environmental-tip-text">
-                  {scanResult.environmentalTip}
-                </p>
-              </div>
-            </div>
+            <div className="scanner-grid">
+              {/* Left Column: Image + Top-3 + Actions */}
+              <div style={{ display: 'grid', gap: '1.25rem' }}>
+                <Card>
+                  <img
+                    src={getImageUrl(scanResult.imagePath) || selectedImage}
+                    alt="Scanned waste item"
+                    className="scanner-preview-img"
+                  />
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginTop: '1rem',
+                      fontSize: '0.82rem',
+                      color: 'var(--text-muted)',
+                    }}
+                  >
+                    <span>Report #{scanResult.id}</span>
+                    {scanResult.modelUsed && <span>Model: {scanResult.modelUsed}</span>}
+                  </div>
+                </Card>
 
-            {/* Actions Bar */}
-            <div className="scanner-actions-bar" style={{ display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap', marginTop: '0.5rem' }}>
-              <button 
-                type="button" 
-                className="btn btn-secondary"
-                onClick={handleReset}
-              >
-                <RefreshCw size={16} />
-                <span>Scan Another Item</span>
-              </button>
+                {scanResult.top3.length > 0 && (
+                  <Card>
+                    <h3 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: '0.85rem' }}>
+                      Top-3 Calibrated Predictions
+                    </h3>
+                    <div className="top3-list">
+                      {scanResult.top3.map((pred, idx) => {
+                        const label = pred.fine_class || pred.class || pred.label || pred.waste_type || 'Item';
+                        const cat = pred.waste_type || pred.category;
+                        const prob =
+                          typeof pred.confidence === 'number'
+                            ? Math.round((pred.confidence > 1 ? pred.confidence : pred.confidence * 100))
+                            : typeof pred.probability === 'number'
+                            ? Math.round((pred.probability > 1 ? pred.probability : pred.probability * 100))
+                            : null;
+                        return (
+                          <div key={`${label}-${idx}`} className="top3-row">
+                            <div>
+                              <span style={{ fontWeight: 700, fontSize: '0.9rem' }}>
+                                {idx + 1}. {label}
+                              </span>
+                              {cat && (
+                                <span className="text-muted" style={{ fontSize: '0.8rem', marginLeft: '0.45rem' }}>
+                                  ({cat})
+                                </span>
+                              )}
+                            </div>
+                            {prob !== null && (
+                              <Badge tone={idx === 0 ? 'navy' : 'coral'} dot={false}>
+                                {prob}%
+                              </Badge>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </Card>
+                )}
+              </div>
 
-              <button 
-                type="button" 
-                className="btn btn-primary"
-                onClick={handleForwardToReport}
-              >
-                <span>Request Collection for this Item</span>
-                <ArrowRight size={18} />
-              </button>
+              {/* Right Column: Classification, Bin, Guidance */}
+              <div style={{ display: 'grid', gap: '1.25rem' }}>
+                <GlassPanel>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <Mascot
+                        state={scanResult.hazardWarning?.triggered ? 'warning' : scanResult.isLowConfidence ? 'warning' : 'success'}
+                        size={54}
+                      />
+                      <div>
+                        <span className="text-muted" style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase' }}>
+                          {scanResult.category}
+                        </span>
+                        <h2 style={{ fontSize: '1.5rem', fontWeight: 800 }}>
+                          {scanResult.fineClass || scanResult.wasteType}
+                        </h2>
+                        {scanResult.fineClass && scanResult.fineClass !== scanResult.wasteType && (
+                          <span className="text-muted" style={{ fontSize: '0.85rem' }}>
+                            Top-level category: <strong>{scanResult.wasteType}</strong>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <Badge tone={getBbmpTone(scanResult.indiaBin)}>
+                      {scanResult.indiaBin}
+                    </Badge>
+                  </div>
+
+                  <ConfidenceMeter confidence={scanResult.confidence} label="Calibrated Model Confidence" />
+
+                  <div
+                    style={{
+                      marginTop: '1.25rem',
+                      padding: '1rem',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--cream-50)',
+                      border: '1px solid rgba(15, 23, 42, 0.08)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, fontSize: '0.9rem', marginBottom: '0.35rem' }}>
+                      <Info size={16} className="text-coral" />
+                      <span>Disposal Method</span>
+                    </div>
+                    <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)' }}>
+                      {scanResult.disposalMethod}
+                    </p>
+                  </div>
+
+                  {scanResult.indiaNotes && (
+                    <div className="ui-alert ui-alert-info" style={{ marginTop: '1rem' }}>
+                      <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+                      <div>
+                        <strong style={{ display: 'block', marginBottom: '0.15rem' }}>
+                          India / BBMP Notes
+                        </strong>
+                        <span>{scanResult.indiaNotes}</span>
+                      </div>
+                    </div>
+                  )}
+                </GlassPanel>
+
+                <div className="guidance-columns">
+                  <Card>
+                    <h3 style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                      <CheckCircle2 size={17} className="text-eco" />
+                      <span>Do This</span>
+                    </h3>
+                    <ul className="guidance-list">
+                      {scanResult.dos.map((item, idx) => (
+                        <li key={idx}>
+                          <CheckCircle2 size={15} className="text-eco" style={{ flexShrink: 0, marginTop: 3 }} />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </Card>
+
+                  <Card>
+                    <h3 style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                      <XCircle size={17} style={{ color: 'var(--red-500)' }} />
+                      <span>Avoid This</span>
+                    </h3>
+                    {scanResult.donts.length > 0 ? (
+                      <ul className="guidance-list">
+                        {scanResult.donts.map((item, idx) => (
+                          <li key={idx}>
+                            <XCircle size={15} style={{ color: 'var(--red-500)', flexShrink: 0, marginTop: 3 }} />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-muted" style={{ fontSize: '0.88rem' }}>
+                        Keep clean, dry, and uncontaminated with wet food waste.
+                      </p>
+                    )}
+                  </Card>
+                </div>
+
+                <Card style={{ background: 'var(--eco-100)', borderColor: 'var(--eco-200)' }}>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
+                    <Leaf size={20} className="text-eco" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--eco-700)' }}>
+                        Environmental Impact
+                      </div>
+                      <p style={{ fontSize: '0.88rem', color: 'var(--eco-700)', marginTop: '0.2rem' }}>
+                        {scanResult.environmentalImpact}
+                      </p>
+                    </div>
+                  </div>
+                </Card>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', justifyContent: 'space-between' }}>
+                  <Button variant="secondary" onClick={() => openCorrectionModal()}>
+                    <Flag size={15} />
+                    <span>Is this wrong? Correct label</span>
+                  </Button>
+                  <Button variant="coral" onClick={handleForwardToReport}>
+                    <span>Request Collection</span>
+                    <ArrowRight size={16} />
+                  </Button>
+                </div>
+              </div>
             </div>
           </div>
         )}
       </div>
+
+      {/* Correction Modal */}
+      <Modal
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+        title="Suggest a Label Correction"
+        subtitle="Your feedback helps improve our India waste classification model."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setFeedbackOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="coral"
+              loading={feedbackSubmitting}
+              onClick={handleSubmitFeedback}
+              disabled={!correctedClass}
+            >
+              Submit Correction
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={handleSubmitFeedback} style={{ display: 'grid', gap: '1rem' }}>
+          {taxonomyLoading ? (
+            <Skeleton height={42} />
+          ) : (
+            <Select
+              label="Correct Waste Class"
+              required
+              value={correctedClass}
+              onChange={(e) => setCorrectedClass(e.target.value)}
+              options={taxonomyOptions}
+            />
+          )}
+          <Textarea
+            label="Optional Notes"
+            placeholder="Describe the material or packaging (e.g., multi-layer snack wrapper)..."
+            value={feedbackNotes}
+            onChange={(e) => setFeedbackNotes(e.target.value)}
+          />
+        </form>
+      </Modal>
     </section>
   );
 }
