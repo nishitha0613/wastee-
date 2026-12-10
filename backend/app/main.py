@@ -4,16 +4,19 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
-from app.config import get_settings
-from app.database import init_db
+from app.config import get_settings, validate_production_security
+from app.database import init_db, seed_knowledge_base_if_empty
+from app.routers.admin import router as admin_router
 from app.routers.admin_collection import router as admin_collection_router
 from app.routers.auth import router as auth_router
 from app.routers.collection import router as collection_router
 from app.routers.health import router as health_router
 from app.routers.waste import router as waste_router
+from app.utils.rate_limit import limiter
 
-# Configure centralized backend logging
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
@@ -25,14 +28,14 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialize database tables on startup
-    logger.info("Starting Waste Disposal Assistant backend...")
+    validate_production_security(settings)
+    logger.info("Starting EcoCycle API (environment=%s)...", settings.ENVIRONMENT)
     init_db()
-    # Ensure upload directory exists
+    seed_knowledge_base_if_empty()
     _ = settings.upload_path
     logger.info("Backend initialized successfully.")
     yield
-    logger.info("Shutting down Waste Disposal Assistant backend.")
+    logger.info("Shutting down EcoCycle API.")
 
 
 app = FastAPI(
@@ -45,36 +48,44 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Configure CORS for local development
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
-# Serve uploaded static images safely
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(self), camera=(self)")
+    return response
+
+
 app.mount(
     "/uploads",
     StaticFiles(directory=settings.upload_path),
     name="uploads",
 )
 
-# Mount all API routers under /api
 app.include_router(health_router, prefix=settings.API_V1_STR)
 app.include_router(auth_router, prefix=settings.API_V1_STR)
 app.include_router(waste_router, prefix=settings.API_V1_STR)
 app.include_router(collection_router, prefix=settings.API_V1_STR)
 app.include_router(admin_collection_router, prefix=settings.API_V1_STR)
+app.include_router(admin_router, prefix=settings.API_V1_STR)
 
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    """
-    Catch-all handler for unhandled exceptions to prevent stack traces, database internals,
-    or filesystem paths from leaking to client responses.
-    """
     logger.error(
         "Unhandled server error on %s %s: %s",
         request.method,
@@ -90,7 +101,6 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 @app.get("/", tags=["Root"])
 def root():
-    """Root endpoint welcoming developers and pointing to documentation."""
     return {
         "title": settings.PROJECT_NAME,
         "version": settings.VERSION,

@@ -18,23 +18,32 @@ __pycache__/
 venv/
 backend/.venv/
 backend/venv/
+backend/ml/.venv/
 
 # Environment variables & secrets
 .env
+backend/.env
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
 !.env.example
+!backend/.env.example
 
-# SQLite Database files
+# SQLite Database files & temporary session artifacts
 *.db
 *.sqlite
 *.sqlite3
+backend/:memory:*
 
-# Uploaded user images
+# Uploaded user images & test upload artifacts
 backend/uploads/*
 !backend/uploads/.gitkeep
+backend/test_uploads/
+backend/tests/test_uploads/
+
+# ML training datasets & large local checkpoints
+backend/ml/data/
 
 # IDE and OS files
 .DS_Store
