@@ -25,7 +25,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import yaml
-from PIL import Image
+from PIL import Image, ImageOps
 from sklearn.metrics import (
     accuracy_score,
     classification_report,
@@ -68,25 +68,71 @@ class FolderWasteDataset(Dataset):
     def __getitem__(self, index: int):
         path, label = self.samples[index]
         with Image.open(path) as img:
-            img = img.convert("RGB")
+            img = ImageOps.exif_transpose(img).convert("RGB")
             if self.transform:
                 img = self.transform(img)
         return img, label
 
 
+def letterbox_resize(img: Image.Image, target_size: int) -> Image.Image:
+    """Proportion-preserving resize + center pad to square target_size (matches ONNX inference)."""
+    scale = target_size / float(max(img.width, img.height))
+    new_w = max(1, int(round(img.width * scale)))
+    new_h = max(1, int(round(img.height * scale)))
+    resample_mode = getattr(Image, "Resampling", Image).BILINEAR
+    resized = img.resize((new_w, new_h), resample=resample_mode)
+    canvas = Image.new("RGB", (target_size, target_size), (124, 116, 104))
+    canvas.paste(resized, ((target_size - new_w) // 2, (target_size - new_h) // 2))
+    return canvas
+
+
+class UniformContextScaleTransform:
+    """With probability p, places a proportion-preserved smaller object onto a varied backdrop
+    (uniform across ALL classes) so the model learns context invariance without class shortcuts."""
+
+    def __init__(self, target_size: int, p: float = 0.30):
+        self.target_size = target_size
+        self.p = p
+        self.backdrops = [
+            (124, 116, 104),  # neutral mean
+            (215, 210, 200),  # light cream tile
+            (88, 92, 96),     # dark table/asphalt
+            (92, 128, 62),    # turf/foliage tone
+            (142, 118, 94),   # wood tabletop
+        ]
+
+    def __call__(self, img: Image.Image) -> Image.Image:
+        if random.random() >= self.p:
+            return img
+        fill = random.choice(self.backdrops)
+        canvas = Image.new("RGB", (self.target_size, self.target_size), fill)
+        scale_factor = random.uniform(0.45, 0.85)
+        max_dim = max(32, int(round(self.target_size * scale_factor)))
+        scale = max_dim / float(max(img.width, img.height))
+        nw = max(1, int(round(img.width * scale)))
+        nh = max(1, int(round(img.height * scale)))
+        resized = img.resize((nw, nh), Image.Resampling.BILINEAR)
+        ox = random.randint(0, max(0, self.target_size - nw))
+        oy = random.randint(0, max(0, self.target_size - nh))
+        canvas.paste(resized, (ox, oy))
+        return canvas
+
+
 def build_transforms(img_size: int):
     train_tf = transforms.Compose([
+        UniformContextScaleTransform(img_size, p=0.30),
         transforms.RandomResizedCrop(img_size, scale=(0.45, 1.0), ratio=(0.75, 1.33)),
         transforms.RandomHorizontalFlip(p=0.5),
-        transforms.RandomVerticalFlip(p=0.15),
-        transforms.RandomRotation(degrees=20),
-        transforms.ColorJitter(brightness=0.25, contrast=0.25, saturation=0.2, hue=0.04),
+        transforms.RandomVerticalFlip(p=0.10),
+        transforms.RandomPerspective(distortion_scale=0.12, p=0.25),
+        transforms.RandomRotation(degrees=15),
+        transforms.ColorJitter(brightness=0.25, contrast=0.25, saturation=0.22, hue=0.05),
         transforms.RandomApply([transforms.GaussianBlur(kernel_size=3, sigma=(0.2, 1.2))], p=0.2),
         transforms.ToTensor(),
         transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
     ])
     eval_tf = transforms.Compose([
-        transforms.Resize((img_size, img_size)),
+        transforms.Lambda(lambda im: letterbox_resize(im, img_size)),
         transforms.ToTensor(),
         transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
     ])

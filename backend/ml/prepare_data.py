@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
-from PIL import Image, ImageEnhance, ImageFilter
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("ecocycle.prepare_data")
@@ -53,6 +53,7 @@ DATASET_LICENSES = {
     "giz_ewaste": "Open E-Waste Database (GIZ / HuggingFace)",
     "keremberke_gc3": "CC BY 4.0 (Roboflow Garbage Classification 3 / keremberke)",
     "hf_keyboards": "ImageNet-1k Computer Keyboard subset (mlnomad/imnet1k_computer_keyboard_keypad)",
+    "hf_targeted": "ImageNet-1k targeted waste subsets (mlnomad/imnet1k_* laptops, phones, water bottles, bananas)",
     "local": "User-supplied local dataset",
     "synthetic_clutter": "Scrape-free procedural augmentation from train-split crops",
 }
@@ -187,6 +188,7 @@ def validate_and_md5(path: Path) -> Optional[str]:
 def save_rgb_jpeg(src: Path, dst: Path, max_side: int = 512) -> bool:
     try:
         with Image.open(src) as img:
+            img = ImageOps.exif_transpose(img)
             if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
                 bg = Image.new("RGB", img.size, (255, 255, 255))
                 if img.mode != "RGBA":
@@ -358,7 +360,7 @@ def collect_trashbox(raw_dir: Path, local_trashbox_dir: Optional[Path] = None, m
     return existing_records
 
 
-def collect_giz_ewaste(raw_dir: Path, max_per_class: int = 160) -> List[Dict]:
+def collect_giz_ewaste(raw_dir: Path, max_per_class: int = 260) -> List[Dict]:
     giz_dir = raw_dir / "giz_ewaste"
     giz_dir.mkdir(parents=True, exist_ok=True)
     ann_path = giz_dir / "result.json"
@@ -391,7 +393,10 @@ def collect_giz_ewaste(raw_dir: Path, max_per_class: int = 160) -> List[Dict]:
         if not fine:
             continue
         bbox = ann.get("bbox", [])
-        if len(bbox) != 4 or bbox[2] < 32 or bbox[3] < 32:
+        if len(bbox) != 4 or bbox[2] < 48 or bbox[3] < 48:
+            continue
+        aspect = max(bbox[2], bbox[3]) / max(1.0, min(bbox[2], bbox[3]))
+        if aspect > 4.0:
             continue
         if counts[fine] >= max_per_class:
             continue
@@ -442,7 +447,7 @@ def collect_giz_ewaste(raw_dir: Path, max_per_class: int = 160) -> List[Dict]:
         if not crop_path.exists():
             try:
                 with Image.open(p) as im:
-                    im = im.convert("RGB")
+                    im = ImageOps.exif_transpose(im).convert("RGB")
                     x, y, w, h = ann["bbox"]
                     x1 = max(0, int(x - w * 0.1))
                     y1 = max(0, int(y - h * 0.1))
@@ -588,12 +593,40 @@ def collect_hf_keyboards(raw_dir: Path, max_items: int = 240) -> List[Dict]:
     return records
 
 
-def collect_taco(raw_dir: Path, local_taco_dir: Optional[Path] = None, max_per_class: int = 55) -> List[Dict]:
+def collect_hf_targeted(raw_dir: Path) -> List[Dict]:
+    """Collect pre-fetched ImageNet-1k targeted subsets (laptop, phone, water_bottle, banana)."""
+    targeted_dir = raw_dir / "hf_targeted"
+    if not targeted_dir.exists():
+        return []
+    folder_map = {
+        "laptop": "laptop",
+        "phone": "phone",
+        "water_bottle": "plastic_bottle_pet",
+        "banana": "food_waste",
+    }
+    records = []
+    for sub, fine_class in folder_map.items():
+        sub_dir = targeted_dir / sub
+        if not sub_dir.exists():
+            continue
+        for p in sorted(sub_dir.iterdir()):
+            if p.suffix.lower() in IMAGE_EXTS and p.stat().st_size > 1000:
+                records.append({
+                    "path": p,
+                    "fine_class": fine_class,
+                    "source": "hf_targeted",
+                    "group_id": f"hf_targeted:{sub}:{p.stem}",
+                })
+    logger.info("HF Targeted subsets collected: %d images", len(records))
+    return records
+
+
+def collect_taco(raw_dir: Path, local_taco_dir: Optional[Path] = None, max_per_class: int = 220, offline_only: bool = True) -> List[Dict]:
     taco_dir = local_taco_dir or (raw_dir / "taco")
     taco_dir.mkdir(parents=True, exist_ok=True)
     ann_path = taco_dir / "annotations.json"
     if not ann_path.exists():
-        if not download_file(TACO_ANNOTATIONS_URL, ann_path, timeout=30):
+        if offline_only or not download_file(TACO_ANNOTATIONS_URL, ann_path, timeout=30):
             return []
 
     try:
@@ -605,16 +638,23 @@ def collect_taco(raw_dir: Path, local_taco_dir: Optional[Path] = None, max_per_c
     cats = {c["id"]: c["name"] for c in data.get("categories", [])}
     imgs = {im["id"]: im for im in data.get("images", [])}
 
-    # Select annotations for classes we prioritize (especially wrappers, foil, broken glass, thermocol, battery, cigarette, paper cup, food)
     selected_anns = []
     per_fine_counter: Counter = Counter()
+    scenes_dir = taco_dir / "scenes"
+    scenes_dir.mkdir(parents=True, exist_ok=True)
+    crops_dir = taco_dir / "crops"
+    crops_dir.mkdir(parents=True, exist_ok=True)
+
     for ann in data.get("annotations", []):
         cat_name = cats.get(ann["category_id"], "")
         fine = TACO_MAP.get(cat_name)
         if not fine:
             continue
         bbox = ann.get("bbox", [])
-        if len(bbox) != 4 or bbox[2] < 32 or bbox[3] < 32:
+        if len(bbox) != 4 or bbox[2] < 48 or bbox[3] < 48:
+            continue
+        aspect = max(bbox[2], bbox[3]) / max(1.0, min(bbox[2], bbox[3]))
+        if aspect > 4.5:
             continue
         if per_fine_counter[fine] >= max_per_class:
             continue
@@ -622,19 +662,19 @@ def collect_taco(raw_dir: Path, local_taco_dir: Optional[Path] = None, max_per_c
         selected_anns.append((ann, fine))
 
     needed_img_ids = sorted({ann["image_id"] for ann, _ in selected_anns})
-    scenes_dir = taco_dir / "scenes"
-    scenes_dir.mkdir(parents=True, exist_ok=True)
 
     def _fetch_scene(img_id: int) -> Optional[Path]:
+        dst = scenes_dir / f"{img_id}.jpg"
+        if dst.exists() and dst.stat().st_size > 1000:
+            return dst
+        if offline_only:
+            return None
         info = imgs.get(img_id)
         if not info:
             return None
         url = info.get("flickr_640_url") or info.get("flickr_url")
         if not url:
             return None
-        dst = scenes_dir / f"{img_id}.jpg"
-        if dst.exists() and dst.stat().st_size > 1000:
-            return dst
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "EcoCycle-TACO/1.0"})
             with urllib.request.urlopen(req, timeout=5) as resp, open(dst, "wb") as out:
@@ -645,30 +685,33 @@ def collect_taco(raw_dir: Path, local_taco_dir: Optional[Path] = None, max_per_c
                 dst.unlink()
             return None
 
-    logger.info("Fetching up to %d TACO scene images for object cropping...", len(needed_img_ids))
     scene_paths: Dict[int, Path] = {}
-    with ThreadPoolExecutor(max_workers=16) as pool:
-        futs = {pool.submit(_fetch_scene, iid): iid for iid in needed_img_ids}
-        for fut in as_completed(futs):
-            iid = futs[fut]
-            res = fut.result()
-            if res is not None:
-                scene_paths[iid] = res
+    if offline_only:
+        for iid in needed_img_ids:
+            dst = scenes_dir / f"{iid}.jpg"
+            if dst.exists() and dst.stat().st_size > 1000:
+                scene_paths[iid] = dst
+    else:
+        logger.info("Fetching up to %d TACO scene images for object cropping...", len(needed_img_ids))
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            futs = {pool.submit(_fetch_scene, iid): iid for iid in needed_img_ids}
+            for fut in as_completed(futs):
+                iid = futs[fut]
+                res = fut.result()
+                if res is not None:
+                    scene_paths[iid] = res
 
-    crops_dir = taco_dir / "crops"
-    crops_dir.mkdir(parents=True, exist_ok=True)
     records = []
     for ann, fine in selected_anns:
-        scene_path = scene_paths.get(ann["image_id"])
-        if not scene_path:
-            continue
         crop_path = crops_dir / f"{ann['image_id']}_{ann['id']}.jpg"
+        scene_path = scene_paths.get(ann["image_id"])
         if not crop_path.exists():
+            if not scene_path:
+                continue
             try:
                 with Image.open(scene_path) as im:
-                    im = im.convert("RGB")
+                    im = ImageOps.exif_transpose(im).convert("RGB")
                     x, y, w, h = ann["bbox"]
-                    # Scale bbox if flickr_640_url resized the image
                     orig_w = imgs[ann["image_id"]].get("width") or im.width
                     orig_h = imgs[ann["image_id"]].get("height") or im.height
                     sx = im.width / float(orig_w)
@@ -679,9 +722,16 @@ def collect_taco(raw_dir: Path, local_taco_dir: Optional[Path] = None, max_per_c
                     y1 = max(0, int(y - pad_y))
                     x2 = min(im.width, int(x + w + pad_x))
                     y2 = min(im.height, int(y + h + pad_y))
-                    if (x2 - x1) < 24 or (y2 - y1) < 24:
+                    if (x2 - x1) < 48 or (y2 - y1) < 48:
                         continue
                     im.crop((x1, y1, x2, y2)).save(crop_path, format="JPEG", quality=92)
+            except Exception:
+                continue
+        else:
+            try:
+                with Image.open(crop_path) as cim:
+                    if cim.width < 48 or cim.height < 48:
+                        continue
             except Exception:
                 continue
         records.append({
@@ -768,7 +818,9 @@ def main():
     parser.add_argument("--local-dir", default=None)
     parser.add_argument("--skip-trashbox", action="store_true")
     parser.add_argument("--skip-taco", action="store_true")
-    parser.add_argument("--max-per-class", type=int, default=900)
+    parser.add_argument("--include-keremberke", action="store_true", help="Include noisy low-res Roboflow GC3 crops (off by default)")
+    parser.add_argument("--online-taco", action="store_true", help="Attempt downloading missing TACO Flickr scenes")
+    parser.add_argument("--max-per-class", type=int, default=700)
     parser.add_argument("--min-per-class", type=int, default=30)
     parser.add_argument("--augment-clutter", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
@@ -790,12 +842,14 @@ def main():
     all_records.extend(collect_trashnet(raw_dir, Path(args.trashnet_zip) if args.trashnet_zip else None))
     all_records.extend(collect_garbage12(raw_dir, Path(args.garbage12_zip) if args.garbage12_zip else None))
     all_records.extend(collect_giz_ewaste(raw_dir))
-    all_records.extend(collect_keremberke_gc3(raw_dir))
+    if args.include_keremberke:
+        all_records.extend(collect_keremberke_gc3(raw_dir))
     all_records.extend(collect_hf_keyboards(raw_dir))
+    all_records.extend(collect_hf_targeted(raw_dir))
     if not args.skip_trashbox:
         all_records.extend(collect_trashbox(raw_dir, Path(args.trashbox_dir) if args.trashbox_dir else None))
     if not args.skip_taco:
-        all_records.extend(collect_taco(raw_dir, Path(args.taco_dir) if args.taco_dir else None))
+        all_records.extend(collect_taco(raw_dir, Path(args.taco_dir) if args.taco_dir else None, offline_only=not args.online_taco))
     if args.local_dir:
         all_records.extend(collect_local_dir(Path(args.local_dir), valid_classes))
 
@@ -830,15 +884,29 @@ def main():
         dup_count,
     )
 
-    # Filter out classes below min_per_class (report honestly)
+    # Prioritize diverse multi-source representation within max_per_class
+    # (never let one easy studio source crowd out real cluttered bottles or HF hard negatives)
     kept_classes = {}
     dropped_classes = {}
     for cls, recs in sorted(by_class.items()):
-        if len(recs) < args.min_per_class:
+        unique_sources = {r["source"] for r in recs}
+        min_req = 250 if unique_sources == {"taco"} else args.min_per_class
+        if len(recs) < min_req:
             dropped_classes[cls] = len(recs)
         else:
-            rng.shuffle(recs)
-            kept_classes[cls] = recs[: args.max_per_class]
+            by_src: Dict[str, List[Dict]] = defaultdict(list)
+            for r in recs:
+                by_src[r["source"]].append(r)
+            for s_list in by_src.values():
+                rng.shuffle(s_list)
+            selected: List[Dict] = []
+            src_keys = sorted(by_src.keys())
+            while len(selected) < args.max_per_class and any(by_src.values()):
+                for sk in src_keys:
+                    if by_src[sk] and len(selected) < args.max_per_class:
+                        selected.append(by_src[sk].pop())
+            rng.shuffle(selected)
+            kept_classes[cls] = selected
 
     if dropped_classes:
         logger.info("Dropped classes with < %d samples: %s", args.min_per_class, dropped_classes)
@@ -879,17 +947,10 @@ def main():
                     split_counts[split_name][cls] += 1
                     source_counts[rec["source"]] += 1
 
-        # Optional scrape-free clutter augmentation strictly on train split for smaller classes
-        if args.augment_clutter and len(train_recs) < 220:
-            train_dir = out_dir / "train" / cls
-            existing_train = list(train_dir.glob("*.jpg"))
-            needed = min(220 - len(existing_train), len(existing_train) * 2)
-            for aug_i in range(needed):
-                src_p = rng.choice(existing_train)
-                aug_dst = train_dir / f"synth_clutter_{aug_i:04d}.jpg"
-                if generate_synthetic_clutter_variant(src_p, aug_dst, rng):
-                    split_counts["train"][cls] += 1
-                    source_counts["synthetic_clutter"] += 1
+        # Clutter augmentation is no longer asymmetrically injected on <220 classes;
+        # multi-scale background/perspective invariance is applied uniformly during training.
+        if args.augment_clutter:
+            pass
 
     # Compute deterministic manifest hash
     manifest_payload = {

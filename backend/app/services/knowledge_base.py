@@ -143,20 +143,64 @@ def enrich_with_knowledge_base(
     fine_class: Optional[str],
     waste_type: str,
     db: Optional[Session] = None,
+    object_name: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Return representative knowledge-base metadata for a predicted fine class."""
-    if not fine_class or waste_type == "Other":
+    """Return representative knowledge-base metadata matching object_name and/or fine class."""
+    if waste_type == "Other" and not object_name:
         return None
+    if not fine_class and not object_name:
+        return None
+
     items = _load_db_items_if_populated(db)
     if items is None:
         items = load_kb_items_from_json()
-    for item in items:
-        if item.get("fine_class") == fine_class:
-            return {
-                "slug": item.get("slug"),
-                "item_name": item.get("item_name"),
-                "india_notes": item.get("india_notes"),
-                "aliases": item.get("aliases", []),
-                "india_bin": item.get("india_bin"),
-            }
+
+    def _pack(item: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "slug": item.get("slug"),
+            "item_name": item.get("item_name"),
+            "india_notes": item.get("india_notes"),
+            "aliases": item.get("aliases", []),
+            "india_bin": item.get("india_bin"),
+            "do_steps": item.get("do_steps", []),
+            "dont_steps": item.get("dont_steps", []),
+            "environmental_impact": item.get("environmental_impact"),
+        }
+
+    # 1. Try matching specific object_name within the validated fine_class / waste_type first
+    if object_name:
+        q = object_name.strip().lower()
+        q_tokens = {t for t in q.replace("-", " ").split() if len(t) > 2}
+        best_item = None
+        best_score = 0
+        for item in items:
+            item_fc = item.get("fine_class")
+            item_wt = item.get("waste_type")
+            if fine_class and item_fc != fine_class and item_wt != waste_type:
+                continue
+            name = (item.get("item_name") or "").lower()
+            aliases = [a.lower() for a in (item.get("aliases") or [])]
+            score = 0
+            if q == name or q in aliases:
+                score = 100
+            elif q in name or name in q or any(q in a or a in q for a in aliases):
+                score = 70
+            elif q_tokens:
+                hay = f"{name} {' '.join(aliases)}"
+                overlap = sum(1 for t in q_tokens if t in hay)
+                if overlap:
+                    score = overlap * 15
+            if score > 0 and item_fc == fine_class:
+                score += 20
+            if score > best_score:
+                best_score = score
+                best_item = item
+        if best_item and best_score >= 25:
+            return _pack(best_item)
+
+    # 2. Fall back to first item matching fine_class
+    if fine_class and waste_type != "Other":
+        for item in items:
+            if item.get("fine_class") == fine_class:
+                return _pack(item)
     return None

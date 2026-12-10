@@ -13,3 +13,4 @@ numpy>=1.26.0
 onnxruntime>=1.18.0
 slowapi>=0.1.9
 psycopg2-binary>=2.9.9
+google-genai>=1.0.0

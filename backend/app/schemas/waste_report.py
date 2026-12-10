@@ -9,7 +9,7 @@ class TopPredictionItem(BaseModel):
     display_name: str
     waste_type: str
     india_bin: Optional[str] = None
-    confidence: float
+    confidence: Optional[float] = None
 
 
 class HazardWarning(BaseModel):
@@ -25,6 +25,9 @@ class KnowledgeBaseMatch(BaseModel):
     india_notes: Optional[str] = None
     aliases: List[str] = Field(default_factory=list)
     india_bin: Optional[str] = None
+    do_steps: List[str] = Field(default_factory=list)
+    dont_steps: List[str] = Field(default_factory=list)
+    environmental_impact: Optional[str] = None
 
 
 class KnowledgeBaseItemResponse(BaseModel):
@@ -103,7 +106,16 @@ class WasteReportCreate(WasteReportBase):
 class WasteIdentificationResponse(BaseModel):
     id: int
     waste_type: str
-    confidence: float
+    confidence: Optional[float] = None
+    provider: Optional[str] = None
+    decision_status: Optional[str] = None
+    confidence_label: Optional[str] = None
+    object_name: Optional[str] = None
+    material: Optional[str] = None
+    visible_condition: Optional[str] = None
+    multiple_objects: bool = False
+    detected_objects: List[str] = Field(default_factory=list)
+    reasoning: Optional[str] = None
     image_path: str
     category: Optional[str] = None
     recommended_bin: Optional[str] = None

@@ -20,7 +20,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from PIL import Image, ImageStat, UnidentifiedImageError
+from PIL import Image, ImageOps, ImageStat, UnidentifiedImageError
 
 from app.config import get_settings
 from app.models.waste_report import WasteType
@@ -50,6 +50,14 @@ class CorruptedImageError(ValueError):
 
 class InvalidImageError(ValueError):
     """Raised when an image fails dimension or format constraints."""
+
+
+class ClassifierUnavailableError(RuntimeError):
+    """Raised when the configured AI vision provider is unavailable, rate-limited, or timed out."""
+
+    def __init__(self, message: str, reason: str = "unavailable"):
+        super().__init__(message)
+        self.reason = reason
 
 
 def get_taxonomy() -> Dict[str, Any]:
@@ -110,6 +118,7 @@ class ImagePreprocessor:
             stream.seek(0)
             img = Image.open(stream)
             img.load()
+            img = ImageOps.exif_transpose(img)
 
             if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
                 bg = Image.new("RGB", img.size, (255, 255, 255))
@@ -133,13 +142,26 @@ class ImagePreprocessor:
             ) from exc
 
     @staticmethod
+    def letterbox_resize(img: Image.Image, target_size: int) -> Image.Image:
+        """Proportion-preserving resize + center pad to square target_size (matches training eval_tf)."""
+        scale = target_size / float(max(img.width, img.height))
+        new_w = max(1, int(round(img.width * scale)))
+        new_h = max(1, int(round(img.height * scale)))
+        resample_mode = getattr(Image, "Resampling", Image).BILINEAR
+        resized = img.resize((new_w, new_h), resample=resample_mode)
+        canvas = Image.new("RGB", (target_size, target_size), (124, 116, 104))
+        offset_x = (target_size - new_w) // 2
+        offset_y = (target_size - new_h) // 2
+        canvas.paste(resized, (offset_x, offset_y))
+        return canvas
+
+    @staticmethod
     def preprocess_for_inference(
         img: Image.Image,
         target_size: Optional[int] = None,
     ) -> Tuple[Image.Image, Dict[str, float]]:
         size = target_size or settings.IMAGE_INPUT_SIZE or ImagePreprocessor.DEFAULT_SIZE
-        resample_mode = getattr(Image, "Resampling", Image).BILINEAR
-        resized_img = img.resize((size, size), resample=resample_mode)
+        resized_img = ImagePreprocessor.letterbox_resize(img, size)
 
         stat = ImageStat.Stat(resized_img)
         mean_brightness = sum(stat.mean) / len(stat.mean)
@@ -529,26 +551,38 @@ class DevelopmentWasteClassifier(BaseWasteClassifier):
         }
 
 
-def _create_default_classifier() -> BaseWasteClassifier:
-    model_path_str = getattr(settings, "AI_MODEL_PATH", None)
-    if model_path_str:
-        base_dir = Path(__file__).resolve().parent.parent.parent
-        resolved_path = Path(model_path_str) if Path(model_path_str).is_absolute() else (base_dir / model_path_str)
-        if resolved_path.exists():
-            try:
-                clf = ONNXWasteClassifier(resolved_path)
-                if clf.is_available():
-                    return clf
-            except Exception as exc:
-                logger.error("Failed to load ONNXWasteClassifier: %s", exc)
-    logger.error("Trained ONNX waste classifier unavailable! Falling back to DevelopmentWasteClassifier.")
+def _create_default_classifier(provider_override: Optional[str] = None) -> BaseWasteClassifier:
+    provider = (provider_override or getattr(settings, "AI_PROVIDER", "gemini") or "gemini").strip().lower()
+
+    if provider == "gemini":
+        from app.services.gemini_classifier import GeminiVisionClassifier
+        return GeminiVisionClassifier()
+
+    if provider == "onnx":
+        model_path_str = getattr(settings, "AI_MODEL_PATH", None)
+        if model_path_str:
+            base_dir = Path(__file__).resolve().parent.parent.parent
+            resolved_path = Path(model_path_str) if Path(model_path_str).is_absolute() else (base_dir / model_path_str)
+            if resolved_path.exists():
+                try:
+                    clf = ONNXWasteClassifier(resolved_path)
+                    if clf.is_available():
+                        return clf
+                except Exception as exc:
+                    logger.error("Failed to load ONNXWasteClassifier: %s", exc)
+        logger.error("Trained ONNX waste classifier unavailable! Falling back to DevelopmentWasteClassifier.")
+        return DevelopmentWasteClassifier()
+
     return DevelopmentWasteClassifier()
 
 
-_active_classifier: BaseWasteClassifier = _create_default_classifier()
+_active_classifier: Optional[BaseWasteClassifier] = None
 
 
 def get_waste_classifier() -> BaseWasteClassifier:
+    global _active_classifier
+    if _active_classifier is None:
+        _active_classifier = _create_default_classifier()
     return _active_classifier
 
 
@@ -557,20 +591,40 @@ def set_waste_classifier(classifier: BaseWasteClassifier) -> None:
     _active_classifier = classifier
 
 
-def reload_waste_classifier() -> BaseWasteClassifier:
+def reload_waste_classifier(provider_override: Optional[str] = None) -> BaseWasteClassifier:
     global _active_classifier
-    _active_classifier = _create_default_classifier()
+    _active_classifier = _create_default_classifier(provider_override=provider_override)
     return _active_classifier
 
 
 def get_model_health() -> Dict[str, Any]:
     clf = get_waste_classifier()
     taxonomy = load_taxonomy_data()
-    loaded = bool(clf.is_available())
+    provider_name = getattr(clf, "provider_name", None)
+    if not provider_name:
+        if isinstance(clf, ONNXWasteClassifier):
+            provider_name = "onnx"
+        elif isinstance(clf, DevelopmentWasteClassifier):
+            provider_name = "development"
+        else:
+            provider_name = getattr(settings, "AI_PROVIDER", "gemini")
+
+    available = bool(clf.is_available())
+    configured_model = getattr(clf, "model_version", None)
+    if provider_name == "gemini" and not configured_model:
+        configured_model = getattr(settings, "GEMINI_MODEL", "gemini-2.5-flash")
+
     return {
-        "model_loaded": loaded,
-        "model_version": getattr(clf, "model_version", None),
-        "model_used": "ONNXWasteClassifier" if loaded else "DevelopmentWasteClassifier (unavailable)",
+        "provider": provider_name,
+        "provider_available": available,
+        "configured_model": configured_model,
+        "model_loaded": available,
+        "model_version": configured_model,
+        "model_used": getattr(clf, "display_provider", None) or (
+            f"Gemini Vision ({configured_model})" if provider_name == "gemini"
+            else f"ONNX ({configured_model})" if (provider_name == "onnx" and available)
+            else "DevelopmentWasteClassifier (unavailable)"
+        ),
         "taxonomy_classes": len(taxonomy.get("classes", [])),
     }
 
@@ -579,4 +633,4 @@ def classify_waste(
     image: Union[str, Path, bytes],
     original_filename: str = "",
 ) -> Dict[str, Any]:
-    return _active_classifier.classify(image, original_filename=original_filename)
+    return get_waste_classifier().classify(image, original_filename=original_filename)

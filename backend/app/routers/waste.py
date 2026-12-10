@@ -30,6 +30,7 @@ from app.schemas.waste_report import (
 )
 from app.services.waste_classifier import (
     BaseWasteClassifier,
+    ClassifierUnavailableError,
     get_waste_classifier,
     get_taxonomy,
     get_fine_class_info,
@@ -70,7 +71,7 @@ def validate_image_bytes(content: bytes) -> bool:
     response_model=WasteIdentificationResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Upload image, identify waste, and receive disposal guidance",
-    description="Validates uploaded image, runs ONNX waste classifier with calibration and safety checks, enriches with India BBMP disposal guidance, and persists report.",
+    description="Validates uploaded image, runs active vision provider (Gemini Vision by default), maps against EcoCycle taxonomy & 333-item knowledge base, enforces hazard warnings, and persists report.",
 )
 async def identify_waste(
     file: UploadFile = File(..., description="Waste image file (JPG, PNG, WEBP, max 5MB)"),
@@ -148,6 +149,12 @@ async def identify_waste(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(img_exc),
         )
+    except ClassifierUnavailableError as unavail_exc:
+        await storage.delete_image(relative_image_path)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(unavail_exc),
+        )
     except Exception:
         logger.exception("Classification service error")
         await storage.delete_image(relative_image_path)
@@ -157,11 +164,20 @@ async def identify_waste(
         )
 
     waste_type = classification.get("waste_type", "Other")
-    confidence = classification.get("confidence", 0.0)
+    confidence = classification.get("confidence", None)
     is_low_confidence = bool(classification.get("is_low_confidence", False))
     message = classification.get("message")
     model_used = classification.get("model_used")
     model_version = classification.get("model_version")
+    provider = classification.get("provider")
+    decision_status = classification.get("decision_status")
+    confidence_label = classification.get("confidence_label")
+    object_name = classification.get("object_name")
+    material = classification.get("material")
+    visible_condition = classification.get("visible_condition")
+    multiple_objects = bool(classification.get("multiple_objects", False))
+    detected_objects = classification.get("detected_objects", []) or []
+    reasoning = classification.get("reasoning")
     subtype = classification.get("subtype")
     fine_class = classification.get("fine_class")
     india_bin = classification.get("india_bin")
@@ -174,7 +190,22 @@ async def identify_waste(
         subtype=subtype,
         fine_class=None if is_low_confidence else fine_class,
     )
-    kb_match = enrich_with_knowledge_base(fine_class, waste_type, db=db)
+    kb_match = enrich_with_knowledge_base(
+        fine_class,
+        waste_type,
+        db=db,
+        object_name=object_name,
+    )
+
+    if kb_match and not is_low_confidence:
+        if kb_match.get("do_steps"):
+            guidance["do"] = kb_match["do_steps"]
+            guidance["action_steps"] = kb_match["do_steps"]
+        if kb_match.get("dont_steps"):
+            guidance["dont"] = kb_match["dont_steps"]
+            guidance["precautions"] = kb_match["dont_steps"]
+        if kb_match.get("environmental_impact"):
+            guidance["environmental_impact"] = kb_match["environmental_impact"]
 
     waste_report = WasteReport(
         user_id=current_user.id,
@@ -186,7 +217,7 @@ async def identify_waste(
         is_low_confidence=is_low_confidence,
         model_version=model_version,
         disposal_guidance=json.dumps(guidance),
-        description=message if is_low_confidence else None,
+        description=message if is_low_confidence else object_name,
     )
 
     try:
@@ -215,6 +246,15 @@ async def identify_waste(
         "id": waste_report.id,
         "waste_type": waste_report.waste_type,
         "confidence": waste_report.confidence,
+        "provider": provider,
+        "decision_status": decision_status,
+        "confidence_label": confidence_label,
+        "object_name": object_name,
+        "material": material,
+        "visible_condition": visible_condition,
+        "multiple_objects": multiple_objects,
+        "detected_objects": detected_objects,
+        "reasoning": reasoning,
         "image_path": waste_report.image_path,
         "category": guidance.get("category"),
         "recommended_bin": guidance.get("recommended_bin"),
