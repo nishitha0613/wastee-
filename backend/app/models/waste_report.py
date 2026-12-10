@@ -1,6 +1,6 @@
 import enum
-from sqlalchemy import Column, Integer, String, Float, Text, DateTime, ForeignKey
-from sqlalchemy.sql import func
+from sqlalchemy import Boolean, Column, Integer, String, Float, Text, DateTime, ForeignKey
+from sqlalchemy.sql import func, expression
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -28,7 +28,11 @@ class WasteReport(Base):
     )
     image_path = Column(String(500), nullable=True)
     waste_type = Column(String(50), nullable=True)
+    fine_class = Column(String(64), nullable=True, index=True)
+    india_bin = Column(String(100), nullable=True)
     confidence = Column(Float, nullable=True)
+    is_low_confidence = Column(Boolean, default=False, server_default=expression.false(), nullable=False)
+    model_version = Column(String(64), nullable=True)
     disposal_guidance = Column(Text, nullable=True)
     description = Column(Text, nullable=True)
     created_at = Column(
@@ -37,12 +41,16 @@ class WasteReport(Base):
         nullable=False,
     )
 
-    # Relationships
     user = relationship("User", back_populates="waste_reports")
     collection_request = relationship(
         "CollectionRequest",
         back_populates="waste_report",
         uselist=False,
+    )
+    feedback_entries = relationship(
+        "ClassificationFeedback",
+        back_populates="waste_report",
+        cascade="all, delete-orphan",
     )
 
     def __repr__(self) -> str:
