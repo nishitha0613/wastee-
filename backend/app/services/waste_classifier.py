@@ -1,29 +1,30 @@
 """Waste Classification Service.
 
-Provides a production-grade interface for AI-based waste image classification.
-Supports:
-1. Deep-Learning ONNX MobileNetV2 Neural Classifier with 1000-class ImageNet-to-Waste mapping
-   and posterior category probability aggregation.
-2. Strict image preprocessing and alpha compositing for transparent images (via Pillow).
-3. Secondary visual feature classifier for hazardous items (e.g., household batteries)
-   and uncertain CNN predictions.
-4. Configurable confidence thresholding (AI_CONFIDENCE_THRESHOLD = 0.60) for low-confidence/uncertain results.
-5. Calibrated model confidence without artificial inflation.
-6. Zero default-to-Organic behavior. Uncertain or ambiguous inputs are strictly categorized as 'Other'.
-7. Automatic plastic subtype identification (e.g. PET Plastic #1 for water and soda bottles).
+Fine-tuned ONNX neural classifier backed by `taxonomy.json` and calibrated via
+validation-set temperature scaling (`model_card.json`).
+
+Features:
+- Exact training preprocessing + alpha compositing + 2x Test-Time Augmentation (TTA).
+- Top-3 fine-grained predictions rolled up to the 8 top-level categories + India BBMP bins.
+- Confidence threshold + top-1/top-2 margin guard -> returns 'Other' with alternatives.
+- Hazardous / E-Waste safety override: surfaces `hazard_warning` whenever any hazardous
+  or e-waste class reaches calibrated probability >= 0.30, even if not top-1.
+- Optional zero-shot CLIP verifier hook behind `ENABLE_CLIP_VERIFIER=true` (default OFF).
+- Explicit `DevelopmentWasteClassifier` fallback only when ONNX model is missing/unloaded;
+  logs ERROR and returns 'Other' with `model unavailable`.
 """
 import abc
 import io
 import json
 import logging
-import math
-import os
 from pathlib import Path
-from typing import Dict, Any, Union, Optional, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
+
 from PIL import Image, ImageStat, UnidentifiedImageError
 
 from app.config import get_settings
 from app.models.waste_report import WasteType
+from app.services.recycling_guidance import load_taxonomy_data
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -39,15 +40,46 @@ SUPPORTED_CATEGORIES: List[str] = [
     WasteType.OTHER.value,
 ]
 
+HAZARD_ALERT_PROB_THRESHOLD = 0.30
+CONFIDENCE_MARGIN_THRESHOLD = 0.12
+
 
 class CorruptedImageError(ValueError):
     """Raised when an uploaded file cannot be decoded as an image or is corrupted."""
-    pass
 
 
 class InvalidImageError(ValueError):
     """Raised when an image fails dimension or format constraints."""
-    pass
+
+
+def get_taxonomy() -> Dict[str, Any]:
+    """Return canonical taxonomy for API and UI correction picker."""
+    data = load_taxonomy_data()
+    return {
+        "top_level_categories": data.get("top_level_categories", SUPPORTED_CATEGORIES),
+        "bins": data.get("india_bins", []),
+        "classes": [
+            {
+                "fine_class": c["fine_class"],
+                "display_name": c["display_name"],
+                "waste_type": c["top_level_category"],
+                "india_bin": c["india_bin"],
+                "subtype": c.get("subtype"),
+                "is_hazardous": bool(c.get("is_hazardous", False)),
+                "is_ewaste": bool(c.get("is_ewaste", False)),
+                "is_recyclable": bool(c.get("is_recyclable", False)),
+            }
+            for c in data.get("classes", [])
+        ],
+    }
+
+
+def get_fine_class_info(fine_class: str) -> Optional[Dict[str, Any]]:
+    data = load_taxonomy_data()
+    for c in data.get("classes", []):
+        if c["fine_class"] == fine_class:
+            return c
+    return None
 
 
 class ImagePreprocessor:
@@ -57,7 +89,6 @@ class ImagePreprocessor:
 
     @staticmethod
     def load_and_validate(image_input: Union[str, Path, bytes]) -> Image.Image:
-        """Safely read and validate an image from path or bytes, properly compositing transparency."""
         try:
             if isinstance(image_input, (str, Path)):
                 path = Path(image_input)
@@ -72,18 +103,14 @@ class ImagePreprocessor:
             if len(raw_bytes) == 0:
                 raise CorruptedImageError("Image byte stream is empty.")
 
-            # Test image header and byte stream integrity with Pillow verify
             stream = io.BytesIO(raw_bytes)
             with Image.open(stream) as probe:
                 probe.verify()
 
-            # Reopen fresh stream for decoding and transformations
             stream.seek(0)
             img = Image.open(stream)
-            img.load()  # Force decoding of all pixel data to detect truncated images
+            img.load()
 
-            # Safely composite transparent alpha channel over a white background
-            # rather than turning transparent pixels black (e.g., cutout bottle PNGs)
             if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
                 bg = Image.new("RGB", img.size, (255, 255, 255))
                 if img.mode != "RGBA":
@@ -93,8 +120,13 @@ class ImagePreprocessor:
             elif img.mode != "RGB":
                 img = img.convert("RGB")
 
+            if img.width < 16 or img.height < 16:
+                raise InvalidImageError("Image dimensions are too small (minimum 16x16).")
+
             return img
 
+        except InvalidImageError:
+            raise
         except (UnidentifiedImageError, OSError, SyntaxError) as exc:
             raise CorruptedImageError(
                 f"Uploaded image is corrupted, truncated, or in an unreadable format: {str(exc)}"
@@ -105,14 +137,10 @@ class ImagePreprocessor:
         img: Image.Image,
         target_size: Optional[int] = None,
     ) -> Tuple[Image.Image, Dict[str, float]]:
-        """Resize to target CNN dimensions (e.g. 224x224) and extract image quality metrics."""
         size = target_size or settings.IMAGE_INPUT_SIZE or ImagePreprocessor.DEFAULT_SIZE
-
-        # High-quality antialiased bicubic/lanczos resampling
-        resample_mode = getattr(Image, "Resampling", Image).LANCZOS
+        resample_mode = getattr(Image, "Resampling", Image).BILINEAR
         resized_img = img.resize((size, size), resample=resample_mode)
 
-        # Compute image variance and brightness statistics
         stat = ImageStat.Stat(resized_img)
         mean_brightness = sum(stat.mean) / len(stat.mean)
         variance = sum(stat.var) / len(stat.var)
@@ -123,55 +151,37 @@ class ImagePreprocessor:
             "width": img.width,
             "height": img.height,
         }
-
         return resized_img, metrics
 
 
-class SecondaryVisualFeatureClassifier:
-    """Secondary classifier using visual feature extraction for hazardous objects and validation.
+class OptionalCLIPVerifier:
+    """Optional zero-shot CLIP verifier gated behind ENABLE_CLIP_VERIFIER=true."""
 
-    Invoked when the primary CNN classifier is uncertain or predicts 'Other'.
-    Detects items not adequately covered by generic ImageNet classes, such as:
-    - Household batteries (Duracell copper/black, Energizer silver/black, cylindrical cell geometry)
-    - Ambiguous waste items requiring physical feature checks
-    """
+    def __init__(self, enabled: bool = False):
+        self.enabled = bool(enabled)
+        self.available = False
+        if self.enabled:
+            logger.info("ENABLE_CLIP_VERIFIER=true, checking optional CLIP backend...")
+            # Isolated hook: only active if open_clip or clip_onnx is explicitly installed
+            try:
+                import open_clip  # noqa: F401
+                self.available = True
+            except ImportError:
+                logger.warning("ENABLE_CLIP_VERIFIER is true, but optional open_clip is not installed; skipping.")
 
-    @staticmethod
-    def detect_battery(pil_img: Image.Image) -> Tuple[bool, float, Optional[str], str]:
-        """Inspects image for physical and color signatures of batteries.
-
-        Returns (is_battery, confidence, subtype, description).
-        """
-        import numpy as np
-        img_rgb = pil_img.convert("RGB")
-        arr = np.array(img_rgb, dtype=float)
-
-        r = arr[:, :, 0]
-        g = arr[:, :, 1]
-        b = arr[:, :, 2]
-
-        # 1. Duracell characteristic copper-bronze top band
-        copper = (r > 115) & (g > 55) & (g < 170) & (b > 15) & (b < 110) & (r > g + 15) & (g > b + 10)
-        # 2. Dark cylindrical cell body
-        dark = (r < 80) & (g < 80) & (b < 80)
-        # 3. Metallic terminal / silver casing
-        metallic = (np.abs(r - g) < 20) & (np.abs(g - b) < 20) & (r > 120) & (r < 230)
-
-        c_frac = float(np.mean(copper))
-        d_frac = float(np.mean(dark))
-        m_frac = float(np.mean(metallic))
-
-        # Battery signature match: copper + dark body (Duracell) or metallic + dark body (Energizer/Alkaline)
-        if c_frac > 0.08 and d_frac > 0.08:
-            return True, 0.85, "Alkaline / Lithium Battery", "Alkaline Battery (Household AA/AAA Cells)"
-        if m_frac > 0.15 and d_frac > 0.10:
-            return True, 0.80, "Alkaline / Lithium Battery", "Alkaline Battery (Household Cylindrical Cells)"
-
-        return False, 0.0, None, ""
+    def verify(self, img: Image.Image, top_3: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if not (self.enabled and self.available):
+            return None
+        return None
 
 
 class BaseWasteClassifier(abc.ABC):
     """Abstract base class defining the waste classification contract."""
+
+    model_version: Optional[str] = None
+
+    def is_available(self) -> bool:
+        return False
 
     @abc.abstractmethod
     def classify(
@@ -179,20 +189,6 @@ class BaseWasteClassifier(abc.ABC):
         image_input: Union[str, Path, bytes],
         original_filename: str = "",
     ) -> Dict[str, Any]:
-        """Classify a waste image.
-
-        Returns a dictionary with:
-        {
-            "waste_type": str,
-            "confidence": float (0.0 - 1.0),
-            "is_low_confidence": bool,
-            "subtype": Optional[str],
-            "model_used": str,
-            "raw_class_idx": Optional[int],
-            "raw_class_name": Optional[str],
-            "message": Optional[str]
-        }
-        """
         pass
 
     def apply_confidence_threshold(
@@ -200,28 +196,45 @@ class BaseWasteClassifier(abc.ABC):
         raw_result: Dict[str, Any],
         threshold: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """Evaluates confidence against threshold. If below, categorizes as 'Other'."""
+        """Apply confidence + top1-top2 margin gating; fallback strictly to 'Other'."""
         eff_threshold = threshold if threshold is not None else settings.AI_CONFIDENCE_THRESHOLD
-        confidence = float(raw_result.get("confidence", 0.0))
-        confidence = max(0.0, min(1.0, round(confidence, 4)))
+        confidence = max(0.0, min(1.0, round(float(raw_result.get("confidence", 0.0)), 4)))
         predicted_type = raw_result.get("waste_type", WasteType.OTHER.value)
-        raw_name = raw_result.get("raw_class_name", "")
-        subtype = raw_result.get("subtype")
+        fine_class = raw_result.get("fine_class")
+        india_bin = raw_result.get("india_bin")
+        top_3 = raw_result.get("top_3_predictions", [])
+        hazard_warning = raw_result.get("hazard_warning")
+        model_version = raw_result.get("model_version", self.model_version)
 
-        if confidence < eff_threshold or predicted_type == WasteType.OTHER.value:
+        # Margin check when top-2 probabilities exist
+        small_margin = False
+        if len(top_3) >= 2:
+            margin = float(top_3[0].get("confidence", 0.0)) - float(top_3[1].get("confidence", 0.0))
+            if margin < CONFIDENCE_MARGIN_THRESHOLD and confidence < 0.78:
+                small_margin = True
+
+        if confidence < eff_threshold or small_margin or predicted_type == WasteType.OTHER.value:
+            reason = (
+                "close competing categories" if small_margin and confidence >= eff_threshold
+                else f"AI confidence ({round(confidence * 100)}%) is below verification threshold ({round(eff_threshold * 100)}%)"
+            )
             return {
                 "waste_type": WasteType.OTHER.value,
                 "confidence": round(confidence, 2),
                 "is_low_confidence": True,
+                "fine_class": fine_class,
+                "india_bin": india_bin or "Verification Required",
                 "raw_prediction": predicted_type,
                 "raw_class_idx": raw_result.get("raw_class_idx"),
-                "raw_class_name": raw_name,
+                "raw_class_name": raw_result.get("raw_class_name"),
                 "subtype": None,
                 "model_used": raw_result.get("model_used", "Unknown"),
+                "model_version": model_version,
+                "top_3_predictions": top_3,
+                "hazard_warning": hazard_warning,
                 "message": (
-                    f"Identification uncertain — please verify the waste type or check packaging labels for material stamps. "
-                    f"AI confidence ({round(confidence * 100)}%) is below verification threshold "
-                    f"({round(eff_threshold * 100)}%). Item categorized as 'Other'."
+                    f"Identification uncertain ({reason}) — please confirm from the top candidates "
+                    "below or check packaging resin codes before disposal."
                 ),
             }
 
@@ -229,117 +242,94 @@ class BaseWasteClassifier(abc.ABC):
             "waste_type": predicted_type,
             "confidence": round(confidence, 2),
             "is_low_confidence": False,
+            "fine_class": fine_class,
+            "india_bin": india_bin,
             "raw_prediction": predicted_type,
             "raw_class_idx": raw_result.get("raw_class_idx"),
-            "raw_class_name": raw_name,
-            "subtype": subtype,
+            "raw_class_name": raw_result.get("raw_class_name"),
+            "subtype": raw_result.get("subtype"),
             "model_used": raw_result.get("model_used", "Unknown"),
+            "model_version": model_version,
+            "top_3_predictions": top_3,
+            "hazard_warning": hazard_warning,
             "message": None,
         }
 
 
 class ONNXWasteClassifier(BaseWasteClassifier):
-    """Production ONNX Runtime MobileNetV2 Waste Classifier.
-
-    Loads model session once on startup for high-performance inference.
-    Uses posterior category probability aggregation to compute true material stream
-    confidence across 1000 ImageNet classes.
-    Integrates a secondary visual feature classifier for hazardous objects and unmapped items.
-    """
+    """Production ONNX fine-grained waste classifier with temperature calibration & TTA."""
 
     def __init__(self, model_path: Union[str, Path]):
         self.model_path = Path(model_path)
         self.session = None
-        self.labels: Dict[int, str] = {}
-        self.mapping: Dict[str, str] = {}
-        self.secondary_classifier = SecondaryVisualFeatureClassifier()
-        self._load_labels_and_mapping()
+        self.input_name = "input"
+        self.classes: List[str] = []
+        self.temperature: float = 1.0
+        self.mean = [0.485, 0.456, 0.406]
+        self.std = [0.229, 0.224, 0.225]
+        self.input_size: int = 224
+        self.model_version: Optional[str] = None
+        self.taxonomy_by_fine: Dict[str, Dict[str, Any]] = {}
+        self.clip_verifier = OptionalCLIPVerifier(enabled=getattr(settings, "ENABLE_CLIP_VERIFIER", False))
+
+        self._load_metadata()
         self._init_session()
 
-    def _load_labels_and_mapping(self) -> None:
-        """Loads ImageNet class names and category mapping from disk or defaults."""
-        base_dir = self.model_path.parent
-        labels_file = base_dir / "imagenet_labels.json"
-        mapping_file = base_dir / "imagenet_to_waste.json"
+    def _load_metadata(self) -> None:
+        taxonomy = load_taxonomy_data()
+        self.taxonomy_by_fine = {c["fine_class"]: c for c in taxonomy.get("classes", [])}
 
-        if labels_file.exists():
+        card_path = self.model_path.parent / "model_card.json"
+        if card_path.exists():
             try:
-                with open(labels_file, "r") as f:
-                    raw_labels = json.load(f)
-                    self.labels = {i: name for i, name in enumerate(raw_labels)}
-            except Exception as e:
-                logger.warning(f"Could not load labels file: {e}")
-
-        if mapping_file.exists():
-            try:
-                with open(mapping_file, "r") as f:
-                    self.mapping = json.load(f)
-            except Exception as e:
-                logger.warning(f"Could not load mapping file: {e}")
-
-        # Core authoritative mappings for key objects:
-        core_overrides = {
-            "898": WasteType.PLASTIC.value,  # water bottle
-            "737": WasteType.PLASTIC.value,  # soda bottle / pop bottle
-            "899": WasteType.PLASTIC.value,  # water jug
-            "691": WasteType.PLASTIC.value,  # oxygen mask (clear transparent plastic)
-            "680": WasteType.PLASTIC.value,  # nipple (silicone/plastic teat)
-            "631": WasteType.PLASTIC.value,  # lotion (plastic pump bottle)
-            "804": WasteType.PLASTIC.value,  # soap dispenser (plastic bottle)
-            "455": WasteType.PLASTIC.value,  # bottle cap
-            "463": WasteType.PLASTIC.value,  # bucket
-            "876": WasteType.PLASTIC.value,  # tub
-            "720": WasteType.PLASTIC.value,  # pill bottle
-            "728": WasteType.PLASTIC.value,  # plastic bag
-            "647": WasteType.PLASTIC.value,  # measuring cup
-            "845": WasteType.PLASTIC.value,  # syringe (clear plastic cylinder)
-            "907": WasteType.GLASS.value,    # wine bottle
-            "441": WasteType.GLASS.value,    # beer glass
-            "440": WasteType.GLASS.value,    # beer bottle
-            "901": WasteType.GLASS.value,    # whiskey jug
-            "508": WasteType.E_WASTE.value,  # computer keyboard
-            "681": WasteType.E_WASTE.value,  # notebook computer
-            "487": WasteType.E_WASTE.value,  # mobile phone
-            "673": WasteType.E_WASTE.value,  # computer mouse
-            "478": WasteType.PAPER.value,    # carton
-            "519": WasteType.PAPER.value,    # crate (packaging)
-            "549": WasteType.PAPER.value,    # envelope
-            "999": WasteType.PAPER.value,    # toilet paper
-            "700": WasteType.PAPER.value,    # paper towel
-            "922": WasteType.PAPER.value,    # menu
-            "917": WasteType.PAPER.value,    # comic book
-            "626": WasteType.METAL.value,    # lighter (metal cylinder)
-            "686": WasteType.METAL.value,    # oil filter (metal canister)
-            "653": WasteType.METAL.value,    # milk can (metal can)
-            "473": WasteType.METAL.value,    # can opener
-            "822": WasteType.METAL.value,    # steel drum
-            "948": WasteType.ORGANIC.value,  # Granny Smith apple
-            "954": WasteType.ORGANIC.value,  # banana
-            "950": WasteType.ORGANIC.value,  # orange
-            "937": WasteType.ORGANIC.value,  # broccoli
-            "957": WasteType.ORGANIC.value,  # pomegranate
-            "570": WasteType.HAZARDOUS.value, # gas mask
-        }
-        for k, v in core_overrides.items():
-            self.mapping[k] = v
+                card = json.loads(card_path.read_text(encoding="utf-8"))
+                self.classes = list(card.get("classes", []))
+                self.temperature = float(card.get("temperature", 1.0))
+                self.input_size = int(card.get("input_size", 224))
+                self.model_version = card.get("model_version")
+                norm = card.get("normalization", {})
+                if norm.get("mean") and norm.get("std"):
+                    self.mean = list(norm["mean"])
+                    self.std = list(norm["std"])
+            except Exception as exc:
+                logger.error("Failed to load model_card.json: %s", exc)
 
     def _init_session(self) -> None:
         try:
             import onnxruntime as ort
-            if self.model_path.exists():
+            if self.model_path.exists() and self.classes:
                 opts = ort.SessionOptions()
                 opts.intra_op_num_threads = 2
-                self.session = ort.InferenceSession(str(self.model_path), sess_options=opts)
+                self.session = ort.InferenceSession(
+                    str(self.model_path),
+                    sess_options=opts,
+                    providers=["CPUExecutionProvider"],
+                )
                 self.input_name = self.session.get_inputs()[0].name
-                logger.info(f"ONNX Waste Classifier successfully initialized from {self.model_path.name}")
+                logger.info(
+                    "ONNX Waste Classifier loaded (%s, version=%s, classes=%d)",
+                    self.model_path.name,
+                    self.model_version,
+                    len(self.classes),
+                )
             else:
+                logger.error("ONNX model or model_card classes missing at %s", self.model_path)
                 self.session = None
         except Exception as exc:
-            logger.error(f"Failed to load ONNX model session: {exc}")
+            logger.error("Failed to initialize ONNX session: %s", exc)
             self.session = None
 
     def is_available(self) -> bool:
-        return self.session is not None
+        return self.session is not None and len(self.classes) > 0
+
+    def _to_tensor(self, pil_img: Image.Image):
+        import numpy as np
+        arr = np.array(pil_img, dtype=np.float32) / 255.0
+        mean = np.array(self.mean, dtype=np.float32)
+        std = np.array(self.std, dtype=np.float32)
+        arr = (arr - mean) / std
+        arr = np.transpose(arr, (2, 0, 1))
+        return np.expand_dims(arr, axis=0)
 
     def classify(
         self,
@@ -349,192 +339,209 @@ class ONNXWasteClassifier(BaseWasteClassifier):
         if not self.is_available():
             raise RuntimeError("ONNX model session is not loaded.")
 
-        # 1. Preprocess and validate image
-        img = ImagePreprocessor.load_and_validate(image_input)
-        resized_img, metrics = ImagePreprocessor.preprocess_for_inference(img)
+        import numpy as np
 
-        # Flat / solid color check (empty image or solid background)
+        img = ImagePreprocessor.load_and_validate(image_input)
+        resized_img, metrics = ImagePreprocessor.preprocess_for_inference(img, target_size=self.input_size)
+
+        # Flat / solid-color guard
         if metrics["variance"] < 0.02:
-            logger.info(
-                f"[AI Classification] Flat/solid image detected (variance: {metrics['variance']:.4f}). "
-                f"Categorized as Other."
-            )
             raw_result = {
                 "waste_type": WasteType.OTHER.value,
-                "confidence": 0.20,
+                "confidence": 0.15,
+                "fine_class": "mixed_unidentifiable",
+                "india_bin": "Verification Required",
                 "raw_class_idx": -1,
                 "raw_class_name": "blank_or_solid_color",
                 "subtype": None,
-                "model_used": "ONNX MobileNetV2 (Low Variance Filter)",
+                "top_3_predictions": [],
+                "hazard_warning": None,
+                "model_used": f"EcoCycle ONNX ({self.model_version or self.model_path.name}) [Low Variance Filter]",
+                "model_version": self.model_version,
             }
             return self.apply_confidence_threshold(raw_result)
 
-        # 2. Convert to normalized numpy tensor: [1, 3, 224, 224]
-        import numpy as np
-        arr = np.array(resized_img, dtype=np.float32) / 255.0
-        # ImageNet standardization
-        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-        arr = (arr - mean) / std
-        # Transpose from HWC to CHW
-        arr = np.transpose(arr, (2, 0, 1))
-        # Add batch dimension
-        tensor = np.expand_dims(arr, axis=0)
+        # Test-Time Augmentation: average logits of original + horizontal flip
+        tensor_orig = self._to_tensor(resized_img)
+        tensor_flip = self._to_tensor(resized_img.transpose(Image.Transpose.FLIP_LEFT_RIGHT))
+        batch_tensor = np.concatenate([tensor_orig, tensor_flip], axis=0)
 
-        # 3. Model Inference
-        outputs = self.session.run(None, {self.input_name: tensor})
-        logits = outputs[0][0]
+        logits_batch = self.session.run(None, {self.input_name: batch_tensor})[0]
+        logits = np.mean(logits_batch, axis=0)
 
-        # Softmax computation
-        exp_logits = np.exp(logits - np.max(logits))
+        # Temperature-scaled softmax probabilities
+        scaled = logits / max(self.temperature, 1e-4)
+        exp_logits = np.exp(scaled - np.max(scaled))
         probs = exp_logits / np.sum(exp_logits)
 
-        # 4. Posterior Category Probability Aggregation:
-        # P(Category) = sum of probabilities across all ImageNet classes mapped to that category
-        cat_scores: Dict[str, float] = {cat: 0.0 for cat in SUPPORTED_CATEGORIES}
+        # Top-3 fine predictions
+        sorted_indices = np.argsort(-probs)
+        top_3: List[Dict[str, Any]] = []
+        for idx in sorted_indices[:3]:
+            fc = self.classes[int(idx)]
+            meta = self.taxonomy_by_fine.get(fc, {})
+            top_3.append({
+                "fine_class": fc,
+                "display_name": meta.get("display_name", fc.replace("_", " ").title()),
+                "waste_type": meta.get("top_level_category", WasteType.OTHER.value),
+                "india_bin": meta.get("india_bin", "Verification Required"),
+                "confidence": round(float(probs[int(idx)]), 4),
+            })
+
+        best_idx = int(sorted_indices[0])
+        best_fine = self.classes[best_idx]
+        best_meta = self.taxonomy_by_fine.get(best_fine, {})
+        best_category = best_meta.get("top_level_category", WasteType.OTHER.value)
+        best_prob = float(probs[best_idx])
+
+        # Also aggregate top-level category probability for calibrated stream confidence
+        cat_prob_sum = 0.0
         for i, p in enumerate(probs):
-            cat = self.mapping.get(str(i), WasteType.OTHER.value)
-            cat_scores[cat] = cat_scores.get(cat, 0.0) + float(p)
+            fc_i = self.classes[i]
+            if self.taxonomy_by_fine.get(fc_i, {}).get("top_level_category") == best_category:
+                cat_prob_sum += float(p)
+        # Use max(best_prob, aggregated category prob) when fine siblings share same top-level category,
+        # while keeping fine_class confidence transparent in top_3_predictions.
+        effective_confidence = max(best_prob, min(0.99, cat_prob_sum))
 
-        # Find best category by aggregated posterior probability
-        best_category, category_confidence = max(cat_scores.items(), key=lambda x: x[1])
+        # Safety rule: check if ANY hazardous or e-waste fine class has calibrated prob >= 0.30
+        hazard_matches: List[str] = []
+        for i, p in enumerate(probs):
+            fc_i = self.classes[i]
+            meta_i = self.taxonomy_by_fine.get(fc_i, {})
+            if (meta_i.get("is_hazardous") or meta_i.get("is_ewaste")) and float(p) >= HAZARD_ALERT_PROB_THRESHOLD:
+                hazard_matches.append(meta_i.get("display_name", fc_i))
 
-        # Find the top individual ImageNet class
-        best_raw_idx = int(np.argmax(probs))
-        raw_class_name = self.labels.get(best_raw_idx, f"class_{best_raw_idx}")
+        hazard_warning = None
+        if hazard_matches:
+            hazard_warning = {
+                "triggered": True,
+                "severity": "high",
+                "matched_classes": hazard_matches,
+                "message": (
+                    f"Safety Alert: Potential hazardous or electronic waste detected ({', '.join(hazard_matches)}). "
+                    "Do NOT place in regular wet or dry bins — route to an authorized hazardous / e-waste drop-off."
+                ),
+            }
 
-        # Subtype identification:
-        subtype = None
-        if best_category == WasteType.PLASTIC.value:
-            # Check if visual evidence or predicted classes indicate bottle or container
-            bottle_hints = ["water bottle", "soda bottle", "pop bottle", "bottle", "oxygen mask"]
-            if any(h in raw_class_name.lower() for h in bottle_hints):
-                subtype = "PET Plastic (#1)"
-            elif "bag" in raw_class_name.lower():
-                subtype = "LDPE Plastic (#4)"
-            elif any(h in raw_class_name.lower() for h in ["jug", "tub", "bucket", "lotion", "soap dispenser", "pill bottle"]):
-                subtype = "HDPE / PP Plastic (#2 / #5)"
-            else:
-                subtype = "Rigid Plastic / Check Resin Code"
-
-        # 5. Check if secondary classifier should be invoked:
-        # Triggered when CNN confidence is below threshold (0.60) or category is 'Other'
-        eff_threshold = settings.AI_CONFIDENCE_THRESHOLD
-        if category_confidence < eff_threshold or best_category == WasteType.OTHER.value:
-            is_battery, b_conf, b_subtype, b_name = self.secondary_classifier.detect_battery(img)
-            if is_battery:
-                logger.info(
-                    f"[Secondary Classifier] Identified battery in '{Path(original_filename).name}' "
-                    f"with confidence {b_conf:.2f}."
-                )
-                return {
-                    "waste_type": WasteType.HAZARDOUS.value,
-                    "confidence": round(b_conf, 2),
-                    "is_low_confidence": False,
-                    "raw_prediction": WasteType.HAZARDOUS.value,
-                    "raw_class_idx": -1,
-                    "raw_class_name": b_name,
-                    "subtype": b_subtype,
-                    "model_used": "Secondary Visual Feature Classifier (Battery Detector)",
-                    "message": None,
-                }
-
-        # Log AI Inference telemetry
-        safe_filename = Path(original_filename).name if original_filename else "uploaded_image"
-        logger.info(
-            f"[AI Waste Classifier] Image: '{safe_filename}' | "
-            f"Raw Predicted Class: #{best_raw_idx} ({raw_class_name}) | "
-            f"Aggregated Category: {best_category} ({category_confidence:.4f}) | "
-            f"Subtype: {subtype}"
-        )
+        self.clip_verifier.verify(resized_img, top_3)
 
         raw_result = {
             "waste_type": best_category,
-            "confidence": category_confidence,
-            "raw_class_idx": best_raw_idx,
-            "raw_class_name": raw_class_name,
-            "subtype": subtype,
-            "model_used": f"MobileNetV2 ONNX Neural Model ({self.model_path.name})",
+            "confidence": effective_confidence,
+            "fine_class": best_fine,
+            "india_bin": best_meta.get("india_bin", "Verification Required"),
+            "raw_class_idx": best_idx,
+            "raw_class_name": best_meta.get("display_name", best_fine),
+            "subtype": best_meta.get("subtype"),
+            "top_3_predictions": top_3,
+            "hazard_warning": hazard_warning,
+            "model_used": f"EcoCycle ONNX ({self.model_version or self.model_path.name})",
+            "model_version": self.model_version,
         }
 
-        return self.apply_confidence_threshold(raw_result)
+        # Note: margin check should inspect fine-class margin only across *different* top-level categories
+        # so two plastic subtypes (e.g. PET vs HDPE) don't unnecessarily drop Plastic to Other.
+        result = self._apply_with_category_margin(raw_result)
+        safe_name = Path(original_filename).name if original_filename else "uploaded_image"
+        logger.info(
+            "[AI Classifier] '%s' -> fine=%s (%.3f), cat=%s (%.3f), low_conf=%s",
+            safe_name, best_fine, best_prob, result["waste_type"], result["confidence"], result["is_low_confidence"],
+        )
+        return result
+
+    def _apply_with_category_margin(self, raw_result: Dict[str, Any]) -> Dict[str, Any]:
+        top_3 = raw_result.get("top_3_predictions", [])
+        eff_threshold = settings.AI_CONFIDENCE_THRESHOLD
+        confidence = max(0.0, min(1.0, round(float(raw_result.get("confidence", 0.0)), 4)))
+        predicted_type = raw_result.get("waste_type", WasteType.OTHER.value)
+
+        # Compute margin against highest-scoring candidate from a DIFFERENT top-level category
+        cross_cat_margin = 1.0
+        if len(top_3) >= 2:
+            top1_conf = float(top_3[0].get("confidence", 0.0))
+            for cand in top_3[1:]:
+                if cand.get("waste_type") != predicted_type:
+                    cross_cat_margin = top1_conf - float(cand.get("confidence", 0.0))
+                    break
+
+        small_margin = cross_cat_margin < CONFIDENCE_MARGIN_THRESHOLD and confidence < 0.78
+        if confidence < eff_threshold or small_margin or predicted_type == WasteType.OTHER.value:
+            modified = dict(raw_result)
+            # Let base apply_confidence_threshold format low-confidence cleanly
+            if small_margin:
+                modified["confidence"] = min(confidence, eff_threshold - 0.01)
+            return self.apply_confidence_threshold(modified)
+
+        return {
+            "waste_type": predicted_type,
+            "confidence": round(confidence, 2),
+            "is_low_confidence": False,
+            "fine_class": raw_result.get("fine_class"),
+            "india_bin": raw_result.get("india_bin"),
+            "raw_prediction": predicted_type,
+            "raw_class_idx": raw_result.get("raw_class_idx"),
+            "raw_class_name": raw_result.get("raw_class_name"),
+            "subtype": raw_result.get("subtype"),
+            "model_used": raw_result.get("model_used", "Unknown"),
+            "model_version": raw_result.get("model_version", self.model_version),
+            "top_3_predictions": top_3,
+            "hazard_warning": raw_result.get("hazard_warning"),
+            "message": None,
+        }
 
 
 class DevelopmentWasteClassifier(BaseWasteClassifier):
-    """Fallback Development Classifier.
+    """Explicit emergency fallback used ONLY when the trained ONNX model is unavailable.
 
-    Active only if the ONNX model file cannot be found.
-    Uses strict visual feature inspection and property verification.
-    NEVER relies on filenames or hardcoded values.
+    Logs an ERROR and always returns 'Other' with a clear 'model unavailable' notice.
+    NEVER guesses categories from filenames or brittle color heuristics.
     NEVER defaults unknown images to Organic.
     """
 
-    def __init__(self):
-        self.secondary_classifier = SecondaryVisualFeatureClassifier()
+    model_version = None
+
+    def is_available(self) -> bool:
+        return False
 
     def classify(
         self,
         image_input: Union[str, Path, bytes],
         original_filename: str = "",
     ) -> Dict[str, Any]:
-        img = ImagePreprocessor.load_and_validate(image_input)
-        resized_img, metrics = ImagePreprocessor.preprocess_for_inference(img)
-
-        # 1. Flat image detection
-        if metrics["variance"] < 0.02:
-            raw_result = {
-                "waste_type": WasteType.OTHER.value,
-                "confidence": 0.20,
-                "subtype": None,
-                "model_used": "Development Feature Classifier (Blank/featureless image)",
-            }
-            return self.apply_confidence_threshold(raw_result)
-
-        # 2. Battery / Hazardous detection via visual feature inspector
-        is_batt, b_conf, b_subtype, b_name = self.secondary_classifier.detect_battery(img)
-        if is_batt:
-            return {
-                "waste_type": WasteType.HAZARDOUS.value,
-                "confidence": round(b_conf, 2),
-                "is_low_confidence": False,
-                "raw_prediction": WasteType.HAZARDOUS.value,
-                "raw_class_idx": -1,
-                "raw_class_name": b_name,
-                "subtype": b_subtype,
-                "model_used": "Development Feature Classifier (Battery Detector)",
-                "message": None,
-            }
-
-        # 3. For any image without confident verification, NEVER default to Organic.
-        # Categorize as Other with low confidence below threshold.
-        safe_filename = Path(original_filename).name if original_filename else "uploaded_image"
-        logger.info(f"[Development Classifier] Image '{safe_filename}' not confidently matched. Yielding Other.")
-        raw_result = {
+        ImagePreprocessor.load_and_validate(image_input)
+        logger.error("DevelopmentWasteClassifier invoked: ONNX model is unavailable.")
+        return {
             "waste_type": WasteType.OTHER.value,
-            "confidence": 0.35,
+            "confidence": 0.0,
+            "is_low_confidence": True,
+            "fine_class": "mixed_unidentifiable",
+            "india_bin": "Verification Required",
+            "raw_prediction": WasteType.OTHER.value,
+            "raw_class_idx": -1,
+            "raw_class_name": "model_unavailable",
             "subtype": None,
-            "model_used": "Development Feature Classifier (Uncertain object)",
+            "model_used": "DevelopmentWasteClassifier (model unavailable)",
+            "model_version": None,
+            "top_3_predictions": [],
+            "hazard_warning": None,
+            "message": "AI model unavailable — please select the waste category manually or retry later.",
         }
-        return self.apply_confidence_threshold(raw_result)
 
 
-# Singleton instance initialization
 def _create_default_classifier() -> BaseWasteClassifier:
-    """Instantiates the best available classifier: ONNX MobileNetV2 if present, else Development classifier."""
     model_path_str = getattr(settings, "AI_MODEL_PATH", None)
     if model_path_str:
         base_dir = Path(__file__).resolve().parent.parent.parent
-        resolved_path = base_dir / model_path_str
+        resolved_path = Path(model_path_str) if Path(model_path_str).is_absolute() else (base_dir / model_path_str)
         if resolved_path.exists():
             try:
-                onnx_clf = ONNXWasteClassifier(resolved_path)
-                if onnx_clf.is_available():
-                    logger.info(f"Loaded ONNX classifier from {resolved_path}")
-                    return onnx_clf
-            except Exception as e:
-                logger.error(f"Failed to instantiate ONNXWasteClassifier: {e}")
-
-    logger.warning("No valid ONNX model found. Falling back to DevelopmentWasteClassifier.")
+                clf = ONNXWasteClassifier(resolved_path)
+                if clf.is_available():
+                    return clf
+            except Exception as exc:
+                logger.error("Failed to load ONNXWasteClassifier: %s", exc)
+    logger.error("Trained ONNX waste classifier unavailable! Falling back to DevelopmentWasteClassifier.")
     return DevelopmentWasteClassifier()
 
 
@@ -542,32 +549,34 @@ _active_classifier: BaseWasteClassifier = _create_default_classifier()
 
 
 def get_waste_classifier() -> BaseWasteClassifier:
-    """FastAPI dependency returning the singleton waste classifier instance."""
     return _active_classifier
 
 
 def set_waste_classifier(classifier: BaseWasteClassifier) -> None:
-    """Allows registering or hot-swapping a custom trained ML classifier model."""
     global _active_classifier
     _active_classifier = classifier
+
+
+def reload_waste_classifier() -> BaseWasteClassifier:
+    global _active_classifier
+    _active_classifier = _create_default_classifier()
+    return _active_classifier
+
+
+def get_model_health() -> Dict[str, Any]:
+    clf = get_waste_classifier()
+    taxonomy = load_taxonomy_data()
+    loaded = bool(clf.is_available())
+    return {
+        "model_loaded": loaded,
+        "model_version": getattr(clf, "model_version", None),
+        "model_used": "ONNXWasteClassifier" if loaded else "DevelopmentWasteClassifier (unavailable)",
+        "taxonomy_classes": len(taxonomy.get("classes", [])),
+    }
 
 
 def classify_waste(
     image: Union[str, Path, bytes],
     original_filename: str = "",
 ) -> Dict[str, Any]:
-    """Isolated, stable classifier interface.
-
-    Returns:
-    {
-        "waste_type": str,
-        "confidence": float (0.0 to 1.0),
-        "is_low_confidence": bool,
-        "subtype": Optional[str],
-        "model_used": str,
-        "raw_class_idx": Optional[int],
-        "raw_class_name": Optional[str],
-        "message": Optional[str]
-    }
-    """
     return _active_classifier.classify(image, original_filename=original_filename)

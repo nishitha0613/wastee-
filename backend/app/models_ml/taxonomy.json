@@ -1,0 +1,1233 @@
+{
+  "version": "2.0.0",
+  "description": "EcoCycle single-source-of-truth waste taxonomy with 41 fine-grained classes rolling up to 8 top-level categories and India BBMP-aware bin routing.",
+  "top_level_categories": [
+    "Organic",
+    "Plastic",
+    "Paper",
+    "Glass",
+    "Metal",
+    "E-Waste",
+    "Hazardous",
+    "Other"
+  ],
+  "india_bins": [
+    "Wet Waste (Green Bin)",
+    "Dry Recyclable (Blue Bin)",
+    "Sanitary Waste (Red/Wrapped)",
+    "E-Waste (Authorized Collection)",
+    "Hazardous / Special (Black/Drop-off)",
+    "Bulky Waste",
+    "Reject-to-Landfill"
+  ],
+  "legacy_bins": [
+    "Wet Waste / Composting",
+    "Dry Waste / Plastic Recycling",
+    "Paper Recycling",
+    "Glass Recycling",
+    "Metal Recycling",
+    "Authorized E-waste Collection",
+    "Appropriate Authorized Special Collection",
+    "Verification Required"
+  ],
+  "top_level_guidance": {
+    "Organic": {
+      "category": "Organic / Compostable Waste",
+      "recommended_bin": "Wet Waste / Composting",
+      "bin": "Wet Waste / Composting",
+      "india_bin": "Wet Waste (Green Bin)",
+      "primary_method": "Home composting and municipal wet-waste collection",
+      "recycling_methods": [
+        "Home composting: Set up an aerated compost bin or heap for raw kitchen scraps and organic yard trimmings.",
+        "Municipal wet-waste / green-bin collection: Deposit segregated biodegradables into designated local green bins.",
+        "Community composting: Deliver bulk food scraps to neighborhood community composting facilities where available."
+      ],
+      "action_steps": [
+        "Separate food and kitchen waste (vegetable peels, fruit rinds, leftover food, coffee grounds) from dry recyclables.",
+        "Deposit it into an appropriate composting or wet-waste collection stream.",
+        "Maintain suitable moisture and aeration to promote active aerobic decomposition."
+      ],
+      "precautions": [
+        "Do not mix plastic wrappers, stickers, carry bags, or packaging with organic waste.",
+        "Do not mix glass, metal cans, or ceramic dishware into composting streams.",
+        "Do not include non-biodegradable packaging, treated lumber, or hazardous chemicals."
+      ],
+      "environmental_impact": "Composting organic matter cuts municipal landfill methane emissions, enriches topsoil with essential nutrients, and eliminates synthetic fertilizer demand.",
+      "recyclable": true,
+      "collection_recommended": false
+    },
+    "Plastic": {
+      "category": "Recyclable Waste",
+      "recommended_bin": "Dry Waste / Plastic Recycling",
+      "bin": "Dry Waste / Plastic Recycling",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "subtype": "PET Plastic (#1) / Rigid Plastics",
+      "primary_method": "Plastic segregation and certified mechanical recycling according to local municipal rules",
+      "recycling_methods": [
+        "Empty the bottle completely.",
+        "Rinse it if needed and allow it to dry.",
+        "Separate the cap and label if required by the local recycling facility.",
+        "Check the resin identification code, if available, to help determine the plastic type.",
+        "Place it in an authorized plastic recycling or dry-waste collection stream.",
+        "If local facilities do not accept it, direct the user to an appropriate municipal collection point."
+      ],
+      "action_steps": [
+        "Empty the bottle or container completely before disposal.",
+        "Rinse it if needed and allow it to dry to prevent odors and contamination.",
+        "Separate the cap and label if required by the local recycling facility.",
+        "Check the resin identification code, if available, to determine the plastic type.",
+        "Place it in an authorized plastic recycling or dry-waste collection stream."
+      ],
+      "precautions": [
+        "Do not assume every bottle is PET or that every municipality accepts all plastic types; verify local facility rules.",
+        "Never burn plastic waste, as it releases toxic dioxins, furans, and hazardous atmospheric pollutants.",
+        "Avoid mixing heavily soiled, motor-oil-contaminated, or chemical-coated plastics with clean recyclables."
+      ],
+      "environmental_impact": "Recycling plastic conserves finite petroleum reserves, prevents plastic leakage into marine and river ecosystems, and cuts carbon emissions by up to 70% compared to virgin plastic manufacturing.",
+      "recyclable": true,
+      "collection_recommended": false
+    },
+    "Paper": {
+      "category": "Recyclable Waste",
+      "recommended_bin": "Paper Recycling",
+      "bin": "Paper Recycling",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "primary_method": "Clean paper and cardboard repulping and recycling",
+      "recycling_methods": [
+        "Paper recycling: Bundle dry newspapers, office sheets, notebooks, envelopes, and paper packaging.",
+        "Cardboard recycling: Flatten corrugated shipping boxes, cereal cartons, and paperboard sleeves to optimize space.",
+        "Separation of clean/dry paper: Keep materials sheltered from rain and moisture to retain fiber tensile strength.",
+        "Contamination removal: Strip plastic adhesive tape, bubble padding, metal binder clips, and plastic sleeves."
+      ],
+      "action_steps": [
+        "Keep paper and cardboard completely clean and dry before recycling.",
+        "Separate cardboard shipping boxes from fine paper and flatten them securely.",
+        "Remove obvious non-paper contamination such as packaging tape, heavy staples, and plastic lamination."
+      ],
+      "precautions": [
+        "Wet or food-contaminated paper (such as grease-soaked pizza boxes or used paper napkins) is not suitable for paper recycling; compost or place in residual waste.",
+        "Do not place thermal cash register receipts, wax-coated cartons, or plastic-laminated foils in paper recycling bins.",
+        "Avoid putting paper soiled with automotive lubricants, paints, or chemicals into recycling streams."
+      ],
+      "environmental_impact": "Recycling each ton of paper saves approximately 17 mature trees, 26,000 liters of fresh water, and avoids substantial landfill methane generation.",
+      "recyclable": true,
+      "collection_recommended": false
+    },
+    "Glass": {
+      "category": "Recyclable Waste",
+      "recommended_bin": "Glass Recycling",
+      "bin": "Glass Recycling",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "primary_method": "Closed-loop circular glass container recycling",
+      "recycling_methods": [
+        "Separate glass containers (bottles, jars, flacons) from household trash and sort by color (clear, amber, green) where requested.",
+        "Rinse glass containers cleanly when appropriate to dislodge remaining sauces, syrups, and liquids.",
+        "Take sorted intact containers to dedicated municipal glass-recycling banks or drop-off igloos.",
+        "Safely handle broken glass by wrapping it securely in puncture-proof material before disposal."
+      ],
+      "action_steps": [
+        "Separate glass containers from general waste and rinse cleanly.",
+        "Remove non-glass closures such as plastic pourers, cork stoppers, and metal caps before drop-off.",
+        "Safely deliver intact containers to a designated municipal glass drop-off point or neighborhood bottle bank."
+      ],
+      "precautions": [
+        "Never place loose broken glass into collection bags where it could injure collection workers; wrap securely in stiff cardboard or thick paper.",
+        "Do not mix window panes, mirrors, Pyrex glassware, laboratory vials, light bulbs, or ceramics with container glass (they have different melting temperatures).",
+        "Do not leave sealed glass containers filled with fermenting or carbonated liquids in collection bins."
+      ],
+      "environmental_impact": "Glass is 100% recyclable indefinitely with zero loss in purity or strength. Substituting cullet into glass furnaces significantly lowers melting temperatures and greenhouse gas emissions.",
+      "recyclable": true,
+      "collection_recommended": false
+    },
+    "Metal": {
+      "category": "Recyclable Waste",
+      "recommended_bin": "Metal Recycling",
+      "bin": "Metal Recycling",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "primary_method": "Scrap metal recovery and secondary smelting",
+      "recycling_methods": [
+        "Separate metal containers (aluminum beverage cans, tin-plated food cans) from general refuse.",
+        "Clean and rinse food tins where appropriate to eliminate organic remnants and odor.",
+        "Send sorted metals to municipal dry-recycling bins or certified scrap-metal buy-back centers.",
+        "Recover valuable non-ferrous and ferrous metals rather than letting them rust or occupy landfill volume."
+      ],
+      "action_steps": [
+        "Separate metal cans and clean scrap items from mixed garbage.",
+        "Rinse food tins thoroughly and allow them to drain dry.",
+        "Deposit into the municipal metal recycling stream or hand over to an authorized scrap recycler."
+      ],
+      "precautions": [
+        "Do not crush or puncture aerosol cans unless they are completely empty and depressurized.",
+        "Never place pressurized gas canisters, fire extinguishers, or pesticide containers into standard recycling bins.",
+        "Avoid mixing scrap metal contaminated with wet paint, motor lubricants, or corrosive chemicals with clean cans."
+      ],
+      "environmental_impact": "Recycling aluminum requires 95% less energy than extracting it from virgin bauxite ore, drastically reducing mining deforestation and toxic tailings.",
+      "recyclable": true,
+      "collection_recommended": false
+    },
+    "E-Waste": {
+      "category": "Electronic Waste",
+      "recommended_bin": "Authorized E-waste Collection",
+      "bin": "Authorized E-waste Collection",
+      "india_bin": "E-Waste (Authorized Collection)",
+      "primary_method": "Authorized WEEE facility dismantling and precious metal recovery",
+      "recycling_methods": [
+        "Deliver electronics to authorized e-waste collection centers or municipal e-waste drop-off drives.",
+        "Take advantage of manufacturer and retailer take-back or trade-in programs where available.",
+        "Separate detachable lithium-ion/alkaline batteries, charging cables, and accessories for targeted handling.",
+        "Ensure certified responsible recycling that reclaims precious metals and neutralizes toxic components."
+      ],
+      "action_steps": [
+        "Take electronic devices, household appliances, and computing accessories directly to an authorized e-waste collector.",
+        "Remove and isolate detachable batteries, memory cards, and power cords before drop-off.",
+        "Perform factory reset and wipe personal data from memory storage on smart devices prior to recycling."
+      ],
+      "precautions": [
+        "Do NOT recommend or place e-waste in normal household garbage or single-stream recycling bins.",
+        "Do not attempt to dismantle screens, CRTs, or battery casings at home, as they contain hazardous mercury, lead, and acid electrolytes.",
+        "Never burn electrical cables to extract copper; the open combustion produces carcinogenic dioxins."
+      ],
+      "environmental_impact": "Formal e-waste recycling reclaims strategic rare-earth elements, gold, silver, and copper while preventing heavy metals (cadmium, lead, mercury) from contaminating drinking water tables.",
+      "recyclable": true,
+      "collection_recommended": true
+    },
+    "Hazardous": {
+      "category": "Hazardous Waste",
+      "recommended_bin": "Appropriate Authorized Special Collection",
+      "bin": "Appropriate Authorized Special Collection",
+      "india_bin": "Hazardous / Special (Black/Drop-off)",
+      "primary_method": "Authorized hazardous-waste facility containment and neutralization",
+      "recycling_methods": [
+        "Transport batteries and hazardous materials to authorized hazardous-waste handling facilities or designated municipal toxic drop-off days.",
+        "Practice safe handling by retaining chemicals in original, clearly labeled containers with closed caps.",
+        "Maintain separate collection strictly isolated from all regular domestic waste streams.",
+        "Rely exclusively on certified chemical neutralization or high-temperature hazardous incineration."
+      ],
+      "action_steps": [
+        "Keep hazardous substances (batteries, paints, automotive fluids, pesticides, solvents) in their original tightly sealed containers.",
+        "Store safely in a well-ventilated, secure area away from heat sources, children, and pets until collection.",
+        "Deliver directly to a licensed municipal hazardous-waste station or schedule an authorized hazardous pickup."
+      ],
+      "precautions": [
+        "Do not dispose of hazardous materials or batteries in normal household bins, curbside recycling, or street gutters.",
+        "Never pour solvents, motor oil, bleach, or paints down sinks, toilets, or outdoor storm drains.",
+        "Avoid direct skin or eye contact and inhalation of vapors; use protective gloves when handling."
+      ],
+      "environmental_impact": "Professional hazardous waste management prevents lethal biological and chemical contamination of groundwater aquifers, rivers, and community topsoil.",
+      "recyclable": false,
+      "collection_recommended": true
+    },
+    "Other": {
+      "category": "Unidentified / Other",
+      "recommended_bin": "Verification Required",
+      "bin": "Verification Required",
+      "india_bin": "Reject-to-Landfill",
+      "primary_method": "Unable to confidently identify this item",
+      "recycling_methods": [
+        "Unable to confidently identify this item: do not assume or invent an unverified recycling method.",
+        "Ask the user to verify the item and check packaging for resin identification codes or material composition stamps.",
+        "Recommend checking the product or manufacturer label for disposal and recycling directions.",
+        "Offer administrator or municipal collection assistance if the waste type remains uncertain."
+      ],
+      "action_steps": [
+        "Inspect the item for recycling triangles, material abbreviations (PET, HDPE, PAP, FE), or disposal labels.",
+        "If the item is confirmed to be non-recyclable composite or soiled waste, dispose of it in the residual landfill bin.",
+        "Submit a collection request through this system to have an administrator or sanitation specialist inspect the item."
+      ],
+      "precautions": [
+        "Do not guess or assume an unidentified item is recyclable or compostable without positive identification.",
+        "Never burn, bury, or dump unidentified materials in public spaces or storm drains.",
+        "Avoid handling sharp, leaking, or suspicious unknown substances without protective equipment."
+      ],
+      "environmental_impact": "Taking time to verify uncertain items prevents cross-contamination of clean recyclable bales and avoids introducing hazardous substances into standard recycling plants.",
+      "recyclable": false,
+      "collection_recommended": false
+    }
+  },
+  "classes": [
+    {
+      "fine_class": "plastic_bottle_pet",
+      "display_name": "PET Plastic Bottle",
+      "top_level_category": "Plastic",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Dry Waste / Plastic Recycling",
+      "subtype": "PET Plastic (#1)",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Empty, rinse, crush, and recycle in the dry recyclable stream for PET #1 reprocessing.",
+      "action_steps": [
+        "Empty the bottle completely and rinse away sugary or sticky residue.",
+        "Crush the bottle lengthwise to save bin space and put the cap back on if accepted locally.",
+        "Place into the Blue Dry Recyclable bin or hand over to a local kabadiwala / dry waste collection center."
+      ],
+      "precautions": [
+        "Do not burn PET bottles; combustion releases toxic fumes.",
+        "Keep out of wet/organic waste bins to avoid contaminating compost.",
+        "Do not reuse single-use PET bottles filled with chemicals or automotive fluids for dry recycling."
+      ],
+      "environmental_impact": "Recycling PET bottles saves up to 70% of the energy required for virgin resin and keeps single-use plastics out of drains and oceans."
+    },
+    {
+      "fine_class": "plastic_bag_film",
+      "display_name": "Plastic Bag / LDPE Film",
+      "top_level_category": "Plastic",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Dry Waste / Plastic Recycling",
+      "subtype": "LDPE Film Plastic (#4)",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Clean and dry LDPE bags/films for dry waste collection or dedicated plastic film drop-off.",
+      "action_steps": [
+        "Shake out food crumbs and wipe or rinse clean if slightly soiled; dry completely.",
+        "Bundle clean plastic films together so they do not blow away during collection.",
+        "Deposit in the dry recyclable stream or authorized plastic film collection center."
+      ],
+      "precautions": [
+        "Never mix wet, food-greased polythene bags into dry recyclables.",
+        "Avoid littering plastic bags where stray animals may ingest them or they clog storm drains.",
+        "Never burn plastic bags in open waste piles."
+      ],
+      "environmental_impact": "Proper containment and film recycling prevents urban drain blockages, soil persistence, and microplastic shedding."
+    },
+    {
+      "fine_class": "plastic_container_hdpe",
+      "display_name": "HDPE / PP Plastic Container",
+      "top_level_category": "Plastic",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Dry Waste / Plastic Recycling",
+      "subtype": "HDPE / PP Plastic (#2 / #5)",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Rinse rigid HDPE/PP containers (milk jugs, detergent bottles, food tubs) and recycle in dry waste.",
+      "action_steps": [
+        "Empty residual liquids, curd, oil, or detergent from the container.",
+        "Rinse lightly with water and let it air-dry before binning.",
+        "Place in the Blue Dry Recyclable bin or sell through local dry-waste aggregators."
+      ],
+      "precautions": [
+        "Do not include containers that held pesticides, acids, or solvent paints in standard plastic recycling.",
+        "Remove heavily soiled paper sleeves if easily detachable.",
+        "Do not burn rigid plastic containers."
+      ],
+      "environmental_impact": "HDPE and PP are high-value recyclable polymers that can be remolded into pipes, crates, and durable household goods."
+    },
+    {
+      "fine_class": "plastic_wrapper_multilayer",
+      "display_name": "Multi-Layer Plastic (MLP) Wrapper",
+      "top_level_category": "Plastic",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Dry Waste / Plastic Recycling",
+      "subtype": "Multi-Layer Packaging (MLP #7)",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Clean and dry chip/biscuit/noodle wrappers for Dry Waste Collection Centre (DWCC) co-processing or RDF.",
+      "action_steps": [
+        "Shake out crumbs and wipe away oil residue so the wrapper is clean and dry.",
+        "Store dry MLP wrappers in a separate dry bag or bottle (eco-brick / DWCC drop-off).",
+        "Hand over to municipal dry waste collection (Blue Bin) for cement-kiln co-processing or specialized MLP recycling."
+      ],
+      "precautions": [
+        "Do not put MLP wrappers into wet compost bins; the aluminum/polymer layers do not biodegrade.",
+        "Avoid open burning of foil-lined wrappers.",
+        "Keep wrappers clean so they do not soil paper and cardboard in the Blue Bin."
+      ],
+      "environmental_impact": "Segregated dry MLP avoids landfill accumulation and enables Extended Producer Responsibility (EPR) recovery or energy co-processing."
+    },
+    {
+      "fine_class": "plastic_utensils_cutlery",
+      "display_name": "Plastic Cutlery / Disposable Cups",
+      "top_level_category": "Plastic",
+      "india_bin": "Reject-to-Landfill",
+      "legacy_bin": "Dry Waste / Plastic Recycling",
+      "subtype": "PS / PP Single-Use Plastic (#5 / #6)",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": false,
+      "primary_method": "Rinse food residue; place in dry waste if locally accepted PP #5, otherwise route to residual reject waste.",
+      "action_steps": [
+        "Scrape off all food residue into the wet waste bin.",
+        "Check the resin stamp: if marked #5 (PP) and clean, place in dry recyclable; if unmarked/brittle #6 (PS), place in reject waste.",
+        "Prefer reusable stainless steel or biodegradable cutlery to avoid single-use plastic waste."
+      ],
+      "precautions": [
+        "Do not mix food-coated disposable spoons with clean paper or PET recyclables.",
+        "Never place single-use plastic cutlery in wet organic compost.",
+        "Do not burn polystyrene cutlery as it emits styrene gas."
+      ],
+      "environmental_impact": "Single-use plastic cutlery fragments into persistent microplastics; proper sorting prevents contamination of high-grade PET/HDPE bales."
+    },
+    {
+      "fine_class": "thermocol_styrofoam",
+      "display_name": "Thermocol / Styrofoam (EPS)",
+      "top_level_category": "Plastic",
+      "india_bin": "Reject-to-Landfill",
+      "legacy_bin": "Dry Waste / Plastic Recycling",
+      "subtype": "Expanded Polystyrene (EPS #6)",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": false,
+      "primary_method": "Drop off clean packaging EPS at specialized EPS densification centers if available; otherwise bag securely for residual waste.",
+      "action_steps": [
+        "Remove tape, labels, and food stains from clean packaging thermocol.",
+        "Check if a local DWCC or packaging return center accepts clean white EPS blocks.",
+        "For soiled food trays/cups, bag tightly so foam beads do not scatter and place in residual reject waste."
+      ],
+      "precautions": [
+        "Never burn thermocol; it releases toxic styrene and carbon monoxide.",
+        "Prevent foam from crumbling into tiny beads that wash into storm drains.",
+        "Do not mix thermocol with wet waste or standard curbside paper/PET."
+      ],
+      "environmental_impact": "Expanded polystyrene is 98% air by volume and persists for centuries; proper containment prevents wildlife ingestion and drain clogging."
+    },
+    {
+      "fine_class": "tetra_pack",
+      "display_name": "Tetra Pak / Beverage Carton",
+      "top_level_category": "Paper",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Paper Recycling",
+      "subtype": "Composite Paperboard Carton (Paper + PE + Alu)",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Drain, rinse, flatten, and place in the Blue Dry Recyclable bin for specialized carton hydropulping.",
+      "action_steps": [
+        "Empty the carton completely and rinse with a small splash of water.",
+        "Push the corners out and flatten the carton flat; keep the plastic cap attached if present.",
+        "Place in the Blue Dry Recyclable bin or drop off at a Tetra Pak collection kiosk."
+      ],
+      "precautions": [
+        "Do not leave spoiled milk or juice inside cartons, which attracts pests and ruins dry paper bales.",
+        "Do not place Tetra Paks in wet/compost waste because of the inner plastic and aluminum layers.",
+        "Avoid separating layers manually; specialized recyclers hydropulp them together."
+      ],
+      "environmental_impact": "Carton recycling recovers high-quality virgin wood fibers and turns the poly-aluminum residue into durable roofing sheets and boards."
+    },
+    {
+      "fine_class": "cardboard",
+      "display_name": "Corrugated Cardboard",
+      "top_level_category": "Paper",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Paper Recycling",
+      "subtype": "Corrugated Fiberboard",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Flatten clean, dry cardboard boxes and place in the paper/dry recyclable stream.",
+      "action_steps": [
+        "Empty boxes completely and remove plastic packing tape, foam inserts, and bubble wrap.",
+        "Flatten corrugated boxes cleanly to minimize collection volume.",
+        "Keep dry and bundle for Blue Bin dry collection or local paper recycler."
+      ],
+      "precautions": [
+        "Do not recycle oil-soaked or cheese-stained pizza box bottoms; tear off clean lids for paper recycling and compost/reject soiled bottoms.",
+        "Keep cardboard sheltered from rain; wet cardboard loses fiber value and molds.",
+        "Do not mix wax-coated produce boxes with standard corrugated cardboard."
+      ],
+      "environmental_impact": "Recycling corrugated cardboard saves trees, reduces water usage by 50%, and supplies ~80% of raw fiber for new shipping cartons."
+    },
+    {
+      "fine_class": "paper_clean",
+      "display_name": "Clean Office & Kraft Paper",
+      "top_level_category": "Paper",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Paper Recycling",
+      "subtype": "Clean Uncoated Paper",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Keep clean, dry paper sheets and bags separated from wet waste for paper repulping.",
+      "action_steps": [
+        "Remove plastic window films from envelopes, metal binder clips, and spiral bindings.",
+        "Stack or bundle dry sheets, notebooks, and brown paper bags cleanly.",
+        "Deposit in the Blue Dry Recyclable bin or local paper recycling stream."
+      ],
+      "precautions": [
+        "Do not include thermal ATM/POS receipts (contain BPA/BPS), carbon paper, or laminated sheets.",
+        "Keep soiled tissues, paper towels, and wet paper out of clean paper recycling.",
+        "Shred sensitive documents before disposal if needed, bagging shreds in paper."
+      ],
+      "environmental_impact": "Repulping clean office paper cuts energy consumption by 40% and preserves forest carbon sinks."
+    },
+    {
+      "fine_class": "newspaper",
+      "display_name": "Newspaper & Magazines",
+      "top_level_category": "Paper",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Paper Recycling",
+      "subtype": "Newsprint & Glossy Print",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Tie dry newspapers and magazines in bundles for paper recycling or kabadiwala collection.",
+      "action_steps": [
+        "Remove any plastic poly-bag wraps from magazines or newspaper inserts.",
+        "Keep newspapers dry and stacked neatly.",
+        "Place in the Blue Dry Recyclable bin or hand over to a paper recycler."
+      ],
+      "precautions": [
+        "Do not mix damp, moldy, or oil-soaked newsprint used for food wrapping into clean paper bales.",
+        "Avoid burning newspapers as ink residues add particulate smoke.",
+        "Keep away from wet kitchen waste."
+      ],
+      "environmental_impact": "Newsprint is among the most circular materials, routinely recycled up to 5–7 times into new newsprint, egg cartons, and paperboard."
+    },
+    {
+      "fine_class": "paper_cup_coated",
+      "display_name": "Coated Paper Cup / Plate",
+      "top_level_category": "Paper",
+      "india_bin": "Reject-to-Landfill",
+      "legacy_bin": "Paper Recycling",
+      "subtype": "PE-Lined Paperboard",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": false,
+      "primary_method": "Empty liquids and dispose in residual reject waste unless a specialized cup-pulping facility exists locally.",
+      "action_steps": [
+        "Pour out leftover tea, coffee, or beverages completely.",
+        "Separate any plastic lid (check #5/#6 for dry bin) and paper sleeve (recyclable if dry).",
+        "Place the plastic-lined paper cup in the reject bin unless marked certified home-compostable."
+      ],
+      "precautions": [
+        "Do not put PE-coated disposable paper cups in regular paper recycling; the plastic lining clogs standard pulpers.",
+        "Do not place plastic-lined cups into wet compost bins.",
+        "Consider carrying a reusable steel or ceramic tumbler."
+      ],
+      "environmental_impact": "Preventing plastic-lined paper cups from entering clean paper bales protects recycling machinery and avoids batch rejection."
+    },
+    {
+      "fine_class": "glass_bottle_clear",
+      "display_name": "Clear Glass Bottle / Jar",
+      "top_level_category": "Glass",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Glass Recycling",
+      "subtype": "Clear Flint Container Glass",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Rinse intact clear glass bottles and jars, remove caps, and place in glass/dry recycling.",
+      "action_steps": [
+        "Empty and rinse out food, jam, pickle, or beverage residue.",
+        "Remove metal or plastic screw caps and place caps separately in the dry recyclable stream.",
+        "Place intact glass jars/bottles carefully into the Blue Bin or municipal glass bank."
+      ],
+      "precautions": [
+        "Do not drop glass violently into bins where it may shatter and endanger sanitation workers.",
+        "Do not mix clear glass with heat-resistant Pyrex, mirrors, or window glass.",
+        "Keep lids off so trapped liquids do not ferment."
+      ],
+      "environmental_impact": "Clear flint glass cullet can be remelted endlessly without quality loss, saving ~30% furnace energy per ton."
+    },
+    {
+      "fine_class": "glass_bottle_brown",
+      "display_name": "Amber / Brown Glass Bottle",
+      "top_level_category": "Glass",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Glass Recycling",
+      "subtype": "Amber Container Glass",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Rinse empty amber glass beverage or syrup bottles and route to glass recycling.",
+      "action_steps": [
+        "Empty the bottle completely and rinse away residual liquids.",
+        "Remove metal crown caps or plastic dropper caps.",
+        "Place intact bottles in the dry recyclable bin or color-sorted amber glass bank."
+      ],
+      "precautions": [
+        "If the bottle contained prescription medicines or chemicals, verify if it should go to medical/hazardous drop-off instead.",
+        "Avoid breaking bottles before collection.",
+        "Do not mix with ceramic or porcelain bottles."
+      ],
+      "environmental_impact": "Amber glass recycling reduces sand mining and lowers melting furnace CO2 emissions."
+    },
+    {
+      "fine_class": "glass_bottle_green",
+      "display_name": "Green Glass Bottle",
+      "top_level_category": "Glass",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Glass Recycling",
+      "subtype": "Green Container Glass",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Empty, rinse, and place intact green glass bottles into the glass/dry recycling stream.",
+      "action_steps": [
+        "Drain and rinse bottles cleanly.",
+        "Remove corks, foil seals, and metal caps.",
+        "Place gently into the Blue Dry Recyclable bin or municipal glass drop-off."
+      ],
+      "precautions": [
+        "Never throw glass bottles from height or mix with wet food waste.",
+        "Do not include broken ceramic plates or crystalware.",
+        "Wrap securely if cracked or chipped."
+      ],
+      "environmental_impact": "Glass is infinitely recyclable; every ton of recycled cullet saves 1.2 tons of virgin sand, soda ash, and limestone."
+    },
+    {
+      "fine_class": "glass_broken",
+      "display_name": "Broken Glass / Shards",
+      "top_level_category": "Glass",
+      "india_bin": "Reject-to-Landfill",
+      "legacy_bin": "Glass Recycling",
+      "subtype": "Broken Glass (Safety Wrapped)",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": false,
+      "primary_method": "Wrap shards tightly in thick cardboard or multi-layer newspaper, label 'BROKEN GLASS', and place in reject waste.",
+      "action_steps": [
+        "Wear thick gloves and sweep up all glass shards carefully using a dustpan and damp paper towel.",
+        "Place shards inside a rigid cardboard box or wrap in several layers of thick newspaper and tape shut.",
+        "Clearly label the parcel 'Caution: Broken Glass' and place in residual reject waste (never loose in recycling bags)."
+      ],
+      "precautions": [
+        "NEVER put loose broken glass into plastic bags where sanitation workers can be severely cut.",
+        "Do not mix broken window panes, mirrors, or drinking tumblers with recyclable bottle glass.",
+        "Do not attempt to handle fine glass splinters with bare hands."
+      ],
+      "environmental_impact": "Safe puncture-proof wrapping protects manual waste sorters from severe lacerations and keeps non-container glass out of cullet furnaces."
+    },
+    {
+      "fine_class": "aluminium_can",
+      "display_name": "Aluminium Beverage Can",
+      "top_level_category": "Metal",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Metal Recycling",
+      "subtype": "Aluminium Packaging",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Drain, rinse lightly, and place into the Blue Dry Recyclable bin or scrap metal recycling stream.",
+      "action_steps": [
+        "Empty the beverage completely and rinse quickly to prevent ants and odor.",
+        "Allow to drain dry; optionally crush lightly if accepted by your collector.",
+        "Place in the Blue Dry Recyclable bin or metal recycling stream."
+      ],
+      "precautions": [
+        "Do not confuse pressurized aerosol spray cans with beverage cans.",
+        "Do not place cans filled with cigarette butts or liquid trash into recycling.",
+        "Watch for sharp pull-tab edges."
+      ],
+      "environmental_impact": "Recycling aluminium saves 95% of the energy needed to smelt primary aluminium from bauxite ore and a recycled can returns to shelves in ~60 days."
+    },
+    {
+      "fine_class": "steel_can",
+      "display_name": "Steel / Tin Food Can",
+      "top_level_category": "Metal",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Metal Recycling",
+      "subtype": "Ferrous Tinplate Steel",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Rinse food residue thoroughly, tuck sharp lids inside, and recycle with dry metals.",
+      "action_steps": [
+        "Scrape out remaining food, oil, or condensed milk and rinse clean.",
+        "Tuck detached sharp metal lids safely inside the can and pinch the top slightly.",
+        "Place in the Blue Dry Recyclable bin or scrap metal bin."
+      ],
+      "precautions": [
+        "Mind sharp cut edges on opened tin lids to prevent injuries.",
+        "Do not recycle cans containing wet paint, varnish, or industrial grease.",
+        "Keep dry to avoid rusting onto paper recyclables."
+      ],
+      "environmental_impact": "Steel is magnetically separable and 100% recyclable; recycling steel saves 74% energy and reduces iron-ore mining."
+    },
+    {
+      "fine_class": "metal_scrap",
+      "display_name": "Metal Scrap & Hardware",
+      "top_level_category": "Metal",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Metal Recycling",
+      "subtype": "Ferrous / Non-Ferrous Scrap",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Collect clean metal utensils, pipes, wire, and hardware for scrap metal recovery.",
+      "action_steps": [
+        "Separate clean metal hardware, cookware, or metal caps from plastic/wood handles where easy.",
+        "Bundle sharp screws, nails, or wire scraps inside a labeled container or sturdy bag.",
+        "Deposit in dry scrap collection or hand over to a certified scrap dealer."
+      ],
+      "precautions": [
+        "Never leave loose nails, blades, or jagged metal edges uncontained in household bags.",
+        "Do not include pressurized gas cylinders or oily engine parts with domestic scrap.",
+        "Avoid mixing electronic circuit boards with simple metal scrap."
+      ],
+      "environmental_impact": "Recovering ferrous and non-ferrous scrap cuts primary mining demand and keeps heavy metals out of landfills."
+    },
+    {
+      "fine_class": "foil",
+      "display_name": "Aluminium Foil & Food Trays",
+      "top_level_category": "Metal",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Metal Recycling",
+      "subtype": "Aluminium Foil",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Clean off food residue, scrunch clean foil into a tennis-ball-sized sphere, and recycle in dry waste.",
+      "action_steps": [
+        "Wipe or rinse away food grease and sauces from foil wraps or takeaway trays.",
+        "Roll clean aluminium foil into a ball (at least 5 cm wide) so sorters do not lose it.",
+        "Place clean balled foil in the Blue Dry Recyclable bin; discard heavily charred/greasy foil in reject waste."
+      ],
+      "precautions": [
+        "Do not place food-encrusted foil into wet compost bins.",
+        "Do not confuse metallized plastic chip bags (MLP) with pure aluminium foil.",
+        "Never put foil in microwaves or incinerators carelessly."
+      ],
+      "environmental_impact": "Balling clean aluminium foil enables eddy-current recovery, saving high-energy bauxite refining."
+    },
+    {
+      "fine_class": "battery_household",
+      "display_name": "Household Dry-Cell Battery (AA/AAA/9V)",
+      "top_level_category": "Hazardous",
+      "india_bin": "Hazardous / Special (Black/Drop-off)",
+      "legacy_bin": "Appropriate Authorized Special Collection",
+      "subtype": "Alkaline / Zinc-Carbon Battery",
+      "is_hazardous": true,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": true,
+      "primary_method": "Tape terminals, store in a dry container, and drop off at an authorized battery/hazardous collection point.",
+      "action_steps": [
+        "Tape both positive and negative terminals with insulating or clear tape to prevent short circuits.",
+        "Keep spent cells in a dry, non-metallic jar or box away from heat and moisture.",
+        "Take to an authorized municipal hazardous drop-off (Black Bin / e-waste & battery kiosk) or retail battery take-back box."
+      ],
+      "precautions": [
+        "NEVER throw household batteries into regular wet, dry, or general garbage bins.",
+        "Do not puncture, crush, or incinerate batteries; they can leak corrosive potassium hydroxide or rupture.",
+        "Keep leaking or corroded batteries in a sealed bag and wear gloves when handling."
+      ],
+      "environmental_impact": "Safe battery containment keeps zinc, manganese, nickel, and residual heavy metals from leaching into groundwater and soil."
+    },
+    {
+      "fine_class": "battery_lithium",
+      "display_name": "Lithium-Ion / Rechargeable Battery",
+      "top_level_category": "Hazardous",
+      "india_bin": "Hazardous / Special (Black/Drop-off)",
+      "legacy_bin": "Appropriate Authorized Special Collection",
+      "subtype": "Lithium-Ion / LiPo Cell (Fire Risk)",
+      "is_hazardous": true,
+      "is_ewaste": true,
+      "is_recyclable": false,
+      "collection_recommended": true,
+      "primary_method": "Isolate terminals immediately and deliver to an authorized hazardous / e-waste battery collection facility.",
+      "action_steps": [
+        "Cover exposed metal terminals with electrical or packing tape to prevent sparks.",
+        "Store in a cool, fire-safe non-conductive container away from flammable materials.",
+        "Schedule an authorized hazardous/e-waste collection or drop off at a certified e-waste & battery recycler."
+      ],
+      "precautions": [
+        "NEVER place lithium-ion batteries or power banks in household garbage or compaction trucks — crushing triggers thermal runaway fires.",
+        "If a battery is swollen, punctured, or hot, place it outdoors in a bucket of dry sand and contact specialized collection.",
+        "Never attempt to disassemble battery packs at home."
+      ],
+      "environmental_impact": "Dedicated lithium-ion recycling prevents waste-truck fires and recovers critical cobalt, lithium, nickel, and copper."
+    },
+    {
+      "fine_class": "phone",
+      "display_name": "Mobile Phone / Tablet",
+      "top_level_category": "E-Waste",
+      "india_bin": "E-Waste (Authorized Collection)",
+      "legacy_bin": "Authorized E-waste Collection",
+      "subtype": "Mobile Electronics (WEEE)",
+      "is_hazardous": false,
+      "is_ewaste": true,
+      "is_recyclable": true,
+      "collection_recommended": true,
+      "primary_method": "Wipe personal data, remove SIM/SD cards, and hand over to an authorized e-waste recycler or OEM take-back.",
+      "action_steps": [
+        "Back up important data, sign out of accounts, and perform a full factory reset.",
+        "Remove SIM cards and microSD storage cards.",
+        "Deliver to an authorized e-waste collection center, brand trade-in kiosk, or schedule an e-waste pickup."
+      ],
+      "precautions": [
+        "NEVER discard phones in general household garbage or blue recycling bins due to internal lithium batteries.",
+        "Do not pry out glued internal lithium batteries unless trained.",
+        "Do not sell to informal acid-bath extractors who burn circuit boards."
+      ],
+      "environmental_impact": "Formal smartphone recycling recovers gold, palladium, copper, and rare-earth magnets while safely neutralizing lithium and lead solder."
+    },
+    {
+      "fine_class": "laptop",
+      "display_name": "Laptop / Computer Hardware",
+      "top_level_category": "E-Waste",
+      "india_bin": "E-Waste (Authorized Collection)",
+      "legacy_bin": "Authorized E-waste Collection",
+      "subtype": "IT & Computing Equipment (WEEE)",
+      "is_hazardous": false,
+      "is_ewaste": true,
+      "is_recyclable": true,
+      "collection_recommended": true,
+      "primary_method": "Sanitize storage drives and route to a CPCB/SPCB-authorized e-waste dismantler or certified refurbisher.",
+      "action_steps": [
+        "Back up files and securely wipe or remove SSD/HDD storage drives.",
+        "Keep power adapters and detachable batteries together for authorized handling.",
+        "Donate working laptops or deliver end-of-life units to an authorized e-waste collector."
+      ],
+      "precautions": [
+        "Never dump laptops or monitors in curbside bins or bulky landfill dumps.",
+        "Do not smash LCD/LED panels or battery packs.",
+        "Ensure your recycler is formally authorized under E-Waste Management Rules."
+      ],
+      "environmental_impact": "Refurbishing or formally recycling laptops avoids toxic flame retardants and recovers high-purity copper, aluminum, and precious metals."
+    },
+    {
+      "fine_class": "keyboard_mouse",
+      "display_name": "Keyboard, Mouse & Peripherals",
+      "top_level_category": "E-Waste",
+      "india_bin": "E-Waste (Authorized Collection)",
+      "legacy_bin": "Authorized E-waste Collection",
+      "subtype": "Computer Peripherals (WEEE)",
+      "is_hazardous": false,
+      "is_ewaste": true,
+      "is_recyclable": true,
+      "collection_recommended": true,
+      "primary_method": "Remove any AA/AAA batteries from wireless peripherals and deliver to an authorized e-waste collection point.",
+      "action_steps": [
+        "Remove disposable or rechargeable batteries from wireless mice/keyboards for separate battery drop-off.",
+        "Coil attached USB cables neatly.",
+        "Place in an authorized e-waste drop-off bin or schedule an e-waste pickup."
+      ],
+      "precautions": [
+        "Do not throw computer peripherals in regular plastic dry waste; internal PCBs and flame-retarded ABS require WEEE processing.",
+        "Do not burn cables or plastic housings.",
+        "Check if wireless dongles or batteries remain inside before recycling."
+      ],
+      "environmental_impact": "Authorized peripheral recycling separates brominated plastics from copper wiring and circuit boards safely."
+    },
+    {
+      "fine_class": "charger_cable",
+      "display_name": "Chargers, Power Adapters & Cables",
+      "top_level_category": "E-Waste",
+      "india_bin": "E-Waste (Authorized Collection)",
+      "legacy_bin": "Authorized E-waste Collection",
+      "subtype": "Cables & Power Electronics (WEEE)",
+      "is_hazardous": false,
+      "is_ewaste": true,
+      "is_recyclable": true,
+      "collection_recommended": true,
+      "primary_method": "Bundle cords and adapters together and deliver to an authorized e-waste collection drop-off.",
+      "action_steps": [
+        "Gather unused USB cords, laptop bricks, earphones, and power strips.",
+        "Tie cables neatly without cutting off plugs.",
+        "Deposit in an authorized e-waste bin or municipal e-waste drive."
+      ],
+      "precautions": [
+        "NEVER burn insulated copper cables in open fires; PVC insulation releases highly carcinogenic dioxins.",
+        "Do not place adapters and circuit-bearing chargers in normal plastic recycling.",
+        "Unplug and isolate frayed or sparking cords safely."
+      ],
+      "environmental_impact": "Formal cable granulation recovers clean copper and aluminum without toxic open-air PVC combustion."
+    },
+    {
+      "fine_class": "small_appliance_ewaste",
+      "display_name": "Small Household Electronic Appliance",
+      "top_level_category": "E-Waste",
+      "india_bin": "E-Waste (Authorized Collection)",
+      "legacy_bin": "Authorized E-waste Collection",
+      "subtype": "Small WEEE Appliance",
+      "is_hazardous": false,
+      "is_ewaste": true,
+      "is_recyclable": true,
+      "collection_recommended": true,
+      "primary_method": "Deliver broken kettles, irons, routers, or mixers to an authorized e-waste collection center.",
+      "action_steps": [
+        "Empty water/food residues and remove detachable batteries.",
+        "Coil the power cord safely.",
+        "Schedule an authorized e-waste pickup or drop off at a municipal e-waste center."
+      ],
+      "precautions": [
+        "Do not place appliances containing motors, heaters, or circuit boards in standard curbside dry waste.",
+        "Do not dismantle microwave capacitors or refrigerant coils at home.",
+        "Keep out of wet or organic waste streams."
+      ],
+      "environmental_impact": "Formal appliance recycling recovers copper windings, steel frames, and circuit components safely."
+    },
+    {
+      "fine_class": "bulb_cfl_led",
+      "display_name": "CFL / LED Bulb & Tube Light",
+      "top_level_category": "Hazardous",
+      "india_bin": "Hazardous / Special (Black/Drop-off)",
+      "legacy_bin": "Appropriate Authorized Special Collection",
+      "subtype": "Mercury Lamp (CFL) / LED Lighting",
+      "is_hazardous": true,
+      "is_ewaste": true,
+      "is_recyclable": false,
+      "collection_recommended": true,
+      "primary_method": "Keep bulbs intact in original cardboard sleeves and drop off at an authorized hazardous/e-waste lighting collection point.",
+      "action_steps": [
+        "Place burnt-out CFLs, fluorescent tubes, or LED bulbs back into original boxes or wrap in cardboard to avoid breakage.",
+        "Store safely out of reach of children until drop-off.",
+        "Deliver to a municipal hazardous/e-waste collection center or hardware store bulb take-back."
+      ],
+      "precautions": [
+        "NEVER throw CFLs or fluorescent tubes into regular garbage or glass recycling — CFLs contain toxic mercury vapor.",
+        "If a CFL breaks indoors, ventilate the room for 15 minutes, avoid vacuuming, and scoop fragments with stiff cardboard into a sealed jar.",
+        "Do not mix light bulbs with bottle glass recycling."
+      ],
+      "environmental_impact": "Specialized lamp recycling captures mercury safely and prevents neurotoxic contamination of municipal landfills and water."
+    },
+    {
+      "fine_class": "food_waste",
+      "display_name": "Cooked & Leftover Food Waste",
+      "top_level_category": "Organic",
+      "india_bin": "Wet Waste (Green Bin)",
+      "legacy_bin": "Wet Waste / Composting",
+      "subtype": "Biodegradable Kitchen Food Waste",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Drain excess liquid and deposit in the Green Wet Waste bin for municipal composting or biomethanation.",
+      "action_steps": [
+        "Remove any toothpicks, foil wraps, plastic sachets, or rubber bands.",
+        "Drain excessive soup/oil so wet waste does not leak in transit.",
+        "Place in a Green Wet Waste bin (or bokashi/home composter) for daily municipal pickup."
+      ],
+      "precautions": [
+        "Never line wet waste with non-compostable plastic carry bags that remain tied shut at compost plants.",
+        "Avoid dumping cooked meat/dairy in open backyard piles without proper cover to prevent pests.",
+        "Do not mix plastic cutlery or napkins into wet waste."
+      ],
+      "environmental_impact": "Diverting food waste to anaerobic digesters or compost plants prevents landfill methane and generates biogas and nutrient-rich compost."
+    },
+    {
+      "fine_class": "fruit_veg_peel",
+      "display_name": "Fruit & Vegetable Peels / Scraps",
+      "top_level_category": "Organic",
+      "india_bin": "Wet Waste (Green Bin)",
+      "legacy_bin": "Wet Waste / Composting",
+      "subtype": "Raw Plant Kitchen Scraps",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Compost at home or place unwrapped in the Green Wet Waste bin.",
+      "action_steps": [
+        "Peel off any plastic PLU price stickers from fruits.",
+        "Chop large rinds (watermelon, coconut husk pieces) if composting at home.",
+        "Add to your home compost bin with dry brown leaves, or place in the Green Wet Waste bin."
+      ],
+      "precautions": [
+        "Remove plastic rubber bands, mesh produce nets, and stickers.",
+        "Do not mix with dry recyclables like cardboard or plastic.",
+        "Keep compost aerated to prevent foul anaerobic odors."
+      ],
+      "environmental_impact": "Raw fruit and vegetable scraps compost rapidly into humic-rich organic manure that restores depleted urban soils."
+    },
+    {
+      "fine_class": "garden_waste",
+      "display_name": "Garden Trimmings, Leaves & Twigs",
+      "top_level_category": "Organic",
+      "india_bin": "Wet Waste (Green Bin)",
+      "legacy_bin": "Wet Waste / Composting",
+      "subtype": "Green & Brown Yard Waste",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Mulch, compost with kitchen greens, or schedule municipal leaf-litter/garden waste collection.",
+      "action_steps": [
+        "Separate dry leaves, grass clippings, and small prunings from plastic plant pots or garden hose scraps.",
+        "Use dry leaves as 'browns' to balance wet kitchen scraps in home composting, or bag in reusable sacks for municipal leaf collection.",
+        "Keep thorny branches bundled neatly for worker safety."
+      ],
+      "precautions": [
+        "NEVER burn dry leaves or garden trimmings; open leaf burning causes severe PM2.5 smog and respiratory hazards.",
+        "Do not mix diseased invasive weeds with home compost if temperatures stay cool.",
+        "Remove plastic nursery bags and metal twist ties."
+      ],
+      "environmental_impact": "Composting and mulching yard waste retains soil moisture, prevents air pollution from leaf burning, and builds carbon-rich humus."
+    },
+    {
+      "fine_class": "textile_clothes",
+      "display_name": "Textiles, Clothes & Fabrics",
+      "top_level_category": "Other",
+      "india_bin": "Dry Recyclable (Blue Bin)",
+      "legacy_bin": "Verification Required",
+      "subtype": "Textile & Apparel Waste",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": true,
+      "collection_recommended": false,
+      "primary_method": "Donate wearable garments; keep clean torn textiles dry for textile recycling or Goonj/DWCC drop-off.",
+      "action_steps": [
+        "Wash and dry wearable clothes and donate to local NGOs or thrift collection drives.",
+        "For torn/unwearable clean cotton or denim, bundle dry and drop off at textile recycling bins or DWCCs.",
+        "Discard oil-, paint-, or bio-soiled rags in residual reject waste."
+      ],
+      "precautions": [
+        "Do not dump wet or moldy textiles into paper/plastic dry bins where they ruin recyclables.",
+        "Never burn synthetic polyester or nylon fabrics, which release toxic hydrogen cyanide and microfibers.",
+        "Check pockets for batteries, lighters, or coins before donating."
+      ],
+      "environmental_impact": "Reusing and recycling textiles cuts massive water and dye pollution from fast-fashion manufacturing."
+    },
+    {
+      "fine_class": "footwear",
+      "display_name": "Footwear & Shoes",
+      "top_level_category": "Other",
+      "india_bin": "Bulky Waste",
+      "legacy_bin": "Verification Required",
+      "subtype": "Composite Footwear (Rubber/EVA/Leather)",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": false,
+      "primary_method": "Donate gently worn pairs; otherwise route worn-out shoes to brand shoe-recycling drives or bulky/reject collection.",
+      "action_steps": [
+        "Tie pairs together so shoes stay matched.",
+        "Donate serviceable pairs to community shelters or footwear collection programs.",
+        "For broken shoes, check brand take-back bins or place in dry reject/bulky collection."
+      ],
+      "precautions": [
+        "Do not place footwear in wet compost or clean plastic/paper recycling.",
+        "Never burn rubber or EVA foam soles.",
+        "Remove any light-up LED battery modules from children's shoes for e-waste disposal."
+      ],
+      "environmental_impact": "Extending footwear life through repair and donation keeps multi-material rubber and foam soles out of landfills for decades."
+    },
+    {
+      "fine_class": "diaper_sanitary",
+      "display_name": "Diapers & Sanitary Waste",
+      "top_level_category": "Other",
+      "india_bin": "Sanitary Waste (Red/Wrapped)",
+      "legacy_bin": "Verification Required",
+      "subtype": "Domestic Sanitary Waste (SWM Rules Red Stream)",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": false,
+      "primary_method": "Wrap securely in newspaper/paper pouch, mark with a red dot/cross, and place in the Red Sanitary Waste stream.",
+      "action_steps": [
+        "Empty solid faecal waste from diapers into the toilet where appropriate.",
+        "Roll tightly and wrap securely in newspaper or a designated sanitary disposal pouch.",
+        "Mark clearly with a visible red dot/X and deposit in the Sanitary Waste (Red) bin — never loose."
+      ],
+      "precautions": [
+        "NEVER flush sanitary napkins, tampons, or diapers down toilets; they cause severe sewer blockages.",
+        "Do not mix sanitary waste into Green Wet Waste or Blue Dry Recyclables.",
+        "Never hand over unwrapped sanitary waste to sanitation workers."
+      ],
+      "environmental_impact": "Proper red-bag wrapping protects sanitation workers from pathogen exposure and enables safe high-temperature incineration."
+    },
+    {
+      "fine_class": "medical_waste",
+      "display_name": "Home Medical Waste, Syringes & Expired Medicines",
+      "top_level_category": "Hazardous",
+      "india_bin": "Hazardous / Special (Black/Drop-off)",
+      "legacy_bin": "Appropriate Authorized Special Collection",
+      "subtype": "Domestic Biomedical & Pharmaceutical Waste",
+      "is_hazardous": true,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": true,
+      "primary_method": "Return unused medicines to pharmacy take-back programs; place sharps in puncture-proof containers for authorized hazardous/biomedical drop-off.",
+      "action_steps": [
+        "Place needles, lancets, and syringes inside a rigid, puncture-proof capped bottle or sharps box labeled 'SHARPS'.",
+        "Keep expired medicines in original blister packs/bottles; deliver to a pharmacy take-back box or municipal Black Hazardous collection.",
+        "Keep blood-soaked bandages or infectious home-care waste double-bagged for authorized biomedical/sanitary collection."
+      ],
+      "precautions": [
+        "NEVER throw loose needles or syringes into household trash or recycling bags.",
+        "Never flush antibiotics or prescription pills down sinks or toilets — wastewater plants cannot filter them.",
+        "Do not recycle empty medicine vials that held cytotoxic or hazardous drugs."
+      ],
+      "environmental_impact": "Safe pharmaceutical and sharps disposal prevents needle-stick injuries, antibiotic resistance in rivers, and accidental poisoning."
+    },
+    {
+      "fine_class": "paint_chemical_container",
+      "display_name": "Paint Cans, Solvents & Chemical Containers",
+      "top_level_category": "Hazardous",
+      "india_bin": "Hazardous / Special (Black/Drop-off)",
+      "legacy_bin": "Appropriate Authorized Special Collection",
+      "subtype": "Domestic Chemical & Solvent Waste",
+      "is_hazardous": true,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": true,
+      "primary_method": "Keep tightly sealed in original labeled containers and deliver to an authorized municipal hazardous waste drop-off.",
+      "action_steps": [
+        "Ensure lids are tightly sealed and original warning labels remain legible.",
+        "Store upright in a ventilated area away from heat, children, and food.",
+        "Drop off at a licensed municipal Household Hazardous Waste (HHW) station or schedule authorized special collection."
+      ],
+      "precautions": [
+        "NEVER pour leftover paint, thinner, turpentine, pesticides, or bleach down sinks or storm drains.",
+        "Do not mix different household chemicals together (e.g., bleach + ammonia creates toxic gas).",
+        "Do not place chemical-contaminated tins or plastic jugs into regular Blue recycling bins."
+      ],
+      "environmental_impact": "Authorized chemical containment prevents persistent organic pollutants and heavy-metal pigments from poisoning lakes and aquifers."
+    },
+    {
+      "fine_class": "aerosol_can",
+      "display_name": "Aerosol Spray Can (Pressurized)",
+      "top_level_category": "Hazardous",
+      "india_bin": "Hazardous / Special (Black/Drop-off)",
+      "legacy_bin": "Appropriate Authorized Special Collection",
+      "subtype": "Pressurized Propellant Container",
+      "is_hazardous": true,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": true,
+      "primary_method": "Route partially full or chemical aerosols (insecticides, spray paint) to Hazardous Special Collection; only completely depressurized empty tins go to dry scrap where permitted.",
+      "action_steps": [
+        "Check if the can still holds pressure or hazardous contents (pesticide, butane, spray paint).",
+        "Keep cap on and store away from heat, sparks, or direct sunlight.",
+        "Deliver to an authorized hazardous drop-off or special collection service."
+      ],
+      "precautions": [
+        "NEVER puncture, crush, or incinerate pressurized aerosol cans — risk of explosion.",
+        "Do not place partially full spray cans into curbside compaction vehicles.",
+        "Use up non-hazardous sprays outdoors or drop off leftovers at HHW sites."
+      ],
+      "environmental_impact": "Proper aerosol handling prevents garbage-truck explosions and stops volatile propellants and insecticides from leaking."
+    },
+    {
+      "fine_class": "ceramic_crockery",
+      "display_name": "Ceramic, Porcelain & Clay Crockery",
+      "top_level_category": "Other",
+      "india_bin": "Reject-to-Landfill",
+      "legacy_bin": "Verification Required",
+      "subtype": "Vitrified Ceramic / Pottery",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": false,
+      "primary_method": "Donate intact crockery; wrap broken ceramic pieces in newspaper/cardboard and place in residual reject waste.",
+      "action_steps": [
+        "Donate intact mugs, plates, or bowls to community thrift centers if usable.",
+        "For broken crockery, wrap sharp edges in thick newspaper or cardboard and tape securely.",
+        "Place wrapped broken ceramics into the residual reject bin (or crush into inert garden drainage rubble if unglazed)."
+      ],
+      "precautions": [
+        "NEVER mix ceramics, terracotta, or Pyrex into container glass recycling — ceramics ruin entire batches of melted glass cullet.",
+        "Do not leave loose sharp ceramic shards in thin plastic bags.",
+        "Do not place in wet compost bins."
+      ],
+      "environmental_impact": "Keeping non-meltable ceramics out of glass furnaces preserves glass recycling purity and reduces furnace defects."
+    },
+    {
+      "fine_class": "rubber",
+      "display_name": "Rubber Items, Tubes & Tires",
+      "top_level_category": "Other",
+      "india_bin": "Bulky Waste",
+      "legacy_bin": "Verification Required",
+      "subtype": "Vulcanized Rubber",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": false,
+      "primary_method": "Return used tires to authorized tire dealers/EPR recyclers; place small non-recyclable rubber items in bulky/reject waste.",
+      "action_steps": [
+        "Return scrap bicycle or vehicle tires/tubes to tire shops participating in rubber crumb recycling.",
+        "Keep small rubber gaskets, bands, or mats dry and separate from wet compost.",
+        "Schedule bulky waste collection for large rubber mats or tires."
+      ],
+      "precautions": [
+        "NEVER burn rubber or tires; open tire burning releases thick carcinogenic black smoke and heavy oil runoff.",
+        "Do not leave old tires outdoors where rainwater collects and breeds dengue mosquitoes.",
+        "Do not put rubber in standard plastic recycling."
+      ],
+      "environmental_impact": "Authorized rubber crumb recycling turns scrap tires into road asphalt modifiers and playground mats while stopping toxic tire fires."
+    },
+    {
+      "fine_class": "wood",
+      "display_name": "Scrap Wood, Furniture & Timber",
+      "top_level_category": "Other",
+      "india_bin": "Bulky Waste",
+      "legacy_bin": "Verification Required",
+      "subtype": "Wood & Engineered Timber",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": false,
+      "primary_method": "Donate intact wooden furniture; schedule municipal Bulky Waste pickup or deliver clean scrap wood to C&D/wood reuse centers.",
+      "action_steps": [
+        "Remove protruding nails or screws (or hammer them flat) for handler safety.",
+        "Donate serviceable furniture or reuse clean untreated timber.",
+        "Schedule municipal Bulky Waste collection for large broken wooden items."
+      ],
+      "precautions": [
+        "Do not put painted, varnished, or MDF/plywood containing glues into home compost or wet waste.",
+        "Never burn painted or pressure-treated wood indoors or outdoors (may release arsenic/lead/VOCs).",
+        "Keep bulky wood clear of regular daily kitchen waste bins."
+      ],
+      "environmental_impact": "Separating bulky wood for reuse or biomass recovery extends landfill capacity and avoids toxic smoke from treated-wood burning."
+    },
+    {
+      "fine_class": "cigarette_butts",
+      "display_name": "Cigarette Butts & Ash",
+      "top_level_category": "Other",
+      "india_bin": "Reject-to-Landfill",
+      "legacy_bin": "Verification Required",
+      "subtype": "Cellulose Acetate Filter Waste",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": false,
+      "primary_method": "Extinguish completely with water/sand and dispose in sealed residual reject waste.",
+      "action_steps": [
+        "Ensure embers are 100% extinguished and cool before touching waste bins.",
+        "Place extinguished butts in a small sealed pouch or residual reject bin.",
+        "Use designated butt collection receptacles where available for specialized cellulose-acetate recycling."
+      ],
+      "precautions": [
+        "NEVER drop cigarette butts on streets or storm drains; filters leach nicotine and heavy metals into waterways.",
+        "Do not throw warm butts into dry paper or cardboard bins — major fire hazard.",
+        "Do not compost cigarette butts; cellulose acetate is plastic."
+      ],
+      "environmental_impact": "Preventing cigarette butt littering stops toxic nicotine and tar leachate from poisoning aquatic insects and fish."
+    },
+    {
+      "fine_class": "mixed_unidentifiable",
+      "display_name": "Mixed / Unidentifiable Waste",
+      "top_level_category": "Other",
+      "india_bin": "Reject-to-Landfill",
+      "legacy_bin": "Verification Required",
+      "subtype": "Unidentified / Mixed Composite",
+      "is_hazardous": false,
+      "is_ewaste": false,
+      "is_recyclable": false,
+      "collection_recommended": false,
+      "primary_method": "Unable to confidently identify material composition; inspect resin/packaging labels before binning or submit for manual verification.",
+      "action_steps": [
+        "Inspect the item closely for resin triangles (#1-#7), paper/metal stamps, or manufacturer disposal instructions.",
+        "Separate any clearly identifiable wet food, dry recyclables, or hazardous components manually.",
+        "If non-recyclable mixed residue, place in residual reject waste or request admin verification."
+      ],
+      "precautions": [
+        "Do not guess recyclability — adding unknown materials contaminates clean recycling bales.",
+        "If the item leaks chemicals, smells strongly, or looks electronic, treat cautiously as hazardous/e-waste until verified.",
+        "Never burn unidentified waste."
+      ],
+      "environmental_impact": "Verifying unknown items prevents cross-contamination and keeps hazardous items out of municipal recycling streams."
+    }
+  ]
+}
