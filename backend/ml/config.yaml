@@ -1,0 +1,52 @@
+seed: 42
+
+data:
+  processed_dir: ml/data/processed
+  taxonomy_path: app/models_ml/taxonomy.json
+  img_size: 224
+  min_samples_per_class: 30
+  max_samples_per_class: 1200
+
+model:
+  backbone: mobilenetv3_large_100
+  pretrained: true
+  dropout: 0.25
+
+training:
+  # Stage 1: head only; Stage 2: top semantic stages on CPU (full network on GPU)
+  epochs_head: 1
+  epochs_full: 6
+  samples_per_epoch: 2800
+  batch_size: 32
+  num_workers: 0
+  lr_head: 0.0020
+  lr_full: 0.00055
+  weight_decay: 0.0001
+  label_smoothing: 0.05
+  use_class_weights: true
+  use_weighted_sampler: true
+  cpu_unfreeze_prefixes:
+    - "blocks.4"
+    - "blocks.5"
+    - "blocks.6"
+    - "conv_head"
+    - "classifier"
+    - "fc"
+    - "head"
+  mixup_prob: 0.0
+
+export:
+  onnx_path: app/models_ml/waste_classifier.onnx
+  model_card_path: app/models_ml/model_card.json
+  eval_report_path: ml/EVAL.md
+  confusion_matrix_path: ml/confusion_matrix.png
+  opset_version: 17
+  quantize_int8_if_beneficial: true
+  max_model_size_mb: 30.0
+  model_version: ecocycle-mv3-v2.0.0
+
+evaluation:
+  batch_size: 32
+  target_top1_accuracy: 0.90
+  target_macro_f1: 0.88
+  target_hazard_ewaste_recall: 0.95

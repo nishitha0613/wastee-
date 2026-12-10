@@ -1,5 +1,4 @@
 import logging
-from typing import List
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
@@ -25,7 +24,7 @@ router = APIRouter(prefix="/collection-requests", tags=["Collection Requests"])
     response_model=CollectionRequestResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new collection request",
-    description="Submits a collection request for identified waste. Derives waste type from referenced WasteReport and sets status to 'submitted'.",
+    description="Submits a collection request for identified waste with optional geolocation coordinates.",
 )
 def create_collection_request(
     payload: CollectionRequestCreate,
@@ -34,7 +33,6 @@ def create_collection_request(
 ):
     final_waste_type = payload.waste_type
 
-    # 1. If referencing a WasteReport, validate existence and ownership
     if payload.waste_report_id is not None:
         report = (
             db.query(WasteReport)
@@ -47,7 +45,6 @@ def create_collection_request(
                 detail="Referenced waste report not found.",
             )
 
-        # Enforce report ownership
         if report.user_id != current_user.id:
             logger.warning(
                 "User %d attempted to link report %d belonging to another user",
@@ -59,11 +56,9 @@ def create_collection_request(
                 detail="You can only request collection for your own waste reports.",
             )
 
-        # Derive waste type from the verified WasteReport
         if report.waste_type:
             final_waste_type = report.waste_type
 
-        # Check if an active collection request is already linked to this report
         existing_req = (
             db.query(CollectionRequest)
             .filter(
@@ -78,20 +73,20 @@ def create_collection_request(
                 detail=f"A collection request (#{existing_req.id}) has already been submitted for this waste report.",
             )
 
-    # 2. Ensure waste type is available
     if not final_waste_type:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Waste type must be provided or derived from an existing waste report.",
         )
 
-    # 3. Create collection request with initial status = 'submitted'
     collection_request = CollectionRequest(
         user_id=current_user.id,
         waste_report_id=payload.waste_report_id,
         waste_type=final_waste_type,
         quantity=payload.quantity,
         location=payload.location.strip(),
+        lat=payload.lat,
+        lng=payload.lng,
         additional_notes=payload.additional_notes.strip() if payload.additional_notes else None,
         status=CollectionStatus.SUBMITTED.value,
     )
@@ -114,7 +109,6 @@ def create_collection_request(
     "",
     response_model=PaginatedResponse[CollectionRequestResponse],
     summary="Get user's collection requests",
-    description="Returns collection requests for the authenticated user, ordered newest first with pagination. Admins can view all requests.",
 )
 def get_collection_requests(
     page: int = Query(1, ge=1, description="Page number (1-indexed)"),
@@ -123,7 +117,6 @@ def get_collection_requests(
     db: Session = Depends(get_db),
 ):
     query = db.query(CollectionRequest)
-    # Normal users only see their own requests
     if current_user.role != UserRole.ADMIN.value:
         query = query.filter(CollectionRequest.user_id == current_user.id)
 
@@ -137,7 +130,6 @@ def get_collection_requests(
     "/{request_id}",
     response_model=CollectionRequestResponse,
     summary="Get an individual collection request",
-    description="Retrieves single request details. Accessible only by the owner or an admin.",
 )
 def get_collection_request_by_id(
     request_id: int,
@@ -161,7 +153,6 @@ def get_collection_request_by_id(
             detail="Collection request not found.",
         )
 
-    # Enforce authorization
     if req.user_id != current_user.id and current_user.role != UserRole.ADMIN.value:
         logger.warning(
             "Unauthorized access attempt to collection request %d by user %d",
@@ -180,7 +171,6 @@ def get_collection_request_by_id(
     "/{request_id}",
     response_model=DeleteCollectionRequestResponse,
     summary="Cancel a submitted collection request",
-    description="Allows a user to cancel their own collection request if it is still in 'submitted' status.",
 )
 def cancel_collection_request(
     request_id: int,
@@ -204,7 +194,6 @@ def cancel_collection_request(
             detail="Collection request not found.",
         )
 
-    # Enforce authorization
     if req.user_id != current_user.id and current_user.role != UserRole.ADMIN.value:
         logger.warning(
             "Unauthorized cancellation attempt of collection request %d by user %d",
@@ -216,7 +205,6 @@ def cancel_collection_request(
             detail="You do not have permission to cancel this collection request.",
         )
 
-    # Check status rule: only 'submitted' requests can be cancelled
     if req.status != CollectionStatus.SUBMITTED.value:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

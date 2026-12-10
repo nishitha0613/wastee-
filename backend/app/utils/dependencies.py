@@ -5,7 +5,6 @@ from app.database import get_db
 from app.models.user import User, UserRole
 from app.utils.security import decode_access_token
 
-# HTTPBearer scheme for Swagger UI Authorization and Bearer header parsing
 security = HTTPBearer(auto_error=False)
 
 
@@ -13,9 +12,7 @@ def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db),
 ) -> User:
-    """Dependency that extracts, decodes, and validates the JWT Bearer token
-    and returns the authenticated User instance.
-    """
+    """Validate Bearer JWT and always verify user existence, active status, and role in DB."""
     if not credentials or not credentials.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -50,7 +47,7 @@ def get_current_user(
         )
 
     user = db.query(User).filter(User.id == user_id).first()
-    if user is None:
+    if user is None or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or account deactivated",
@@ -63,9 +60,7 @@ def get_current_user(
 def get_current_admin(
     current_user: User = Depends(get_current_user),
 ) -> User:
-    """Dependency that ensures the authenticated user possesses the 'admin' role.
-    Rejects normal users with 403 Forbidden.
-    """
+    """Ensure the authenticated active DB user possesses the 'admin' role."""
     if current_user.role != UserRole.ADMIN.value:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

@@ -1,5 +1,6 @@
 import re
 from datetime import datetime
+from typing import Optional
 from pydantic import BaseModel, Field, field_validator
 from app.models.user import UserRole
 
@@ -64,11 +65,17 @@ class UserLogin(BaseModel):
         return v.strip().lower()
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
 class UserBasicInfo(BaseModel):
     id: int
     name: str
     email: str
     role: str
+    is_active: bool = True
 
     class Config:
         from_attributes = True
@@ -79,6 +86,7 @@ class UserResponse(BaseModel):
     name: str
     email: str
     role: str
+    is_active: bool = True
     created_at: datetime
 
     class Config:

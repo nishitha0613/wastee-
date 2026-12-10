@@ -1,15 +1,50 @@
-import os
 from functools import lru_cache
 from pathlib import Path
 from typing import List, Union, Optional
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+ALLOWED_ENVIRONMENTS = {"development", "production", "test"}
+
+INSECURE_JWT_MARKERS = (
+    "supersecret",
+    "replace_with",
+    "changeme",
+    "dev-secret",
+    "dev-only",
+    "insecure",
+    "placeholder",
+    "<set_in_env",
+)
+
+
+def validate_production_security(settings_obj: "Settings") -> None:
+    """Ensure production deployments never run with missing, short, or placeholder JWT secrets."""
+    if (settings_obj.ENVIRONMENT or "").strip().lower() != "production":
+        return
+
+    secret = (settings_obj.JWT_SECRET_KEY or "").strip()
+    if not secret or len(secret) < 32:
+        raise ValueError(
+            "JWT_SECRET_KEY must be set to a cryptographically strong value of at least "
+            "32 characters when ENVIRONMENT='production'."
+        )
+
+    lowered = secret.lower()
+    for marker in INSECURE_JWT_MARKERS:
+        if marker in lowered:
+            raise ValueError(
+                f"JWT_SECRET_KEY contains forbidden placeholder/insecure text ('{marker}') "
+                "and cannot be used when ENVIRONMENT='production'."
+            )
 
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "Smart Waste Management API"
-    VERSION: str = "0.1.0"
+    VERSION: str = "0.2.0"
     API_V1_STR: str = "/api"
+    ENVIRONMENT: str = "development"
     DATABASE_URL: str = "sqlite:///./waste_management.db"
 
     # CORS & Web
@@ -23,15 +58,15 @@ class Settings(BaseSettings):
         "http://127.0.0.1:4173",
     ]
 
-    # JWT Authentication
-    JWT_SECRET_KEY: str = "supersecret_jwt_key_waste_management_change_in_production_32bytes"
+    # JWT Authentication (dev-only default; production startup strictly enforces a strong secret)
+    JWT_SECRET_KEY: str = "dev-only-insecure-jwt-key-change-before-production"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours
 
-    # Initial Admin Seed
+    # Initial Admin Seed (no weak hardcoded password; must be supplied via env for seeding)
     ADMIN_NAME: str = "System Administrator"
-    ADMIN_EMAIL: str = "admin@ecocycle.com"
-    ADMIN_PASSWORD: str = "Admin@Secure123!"
+    ADMIN_EMAIL: Optional[str] = None
+    ADMIN_PASSWORD: Optional[str] = None
 
     # File Upload Settings
     UPLOAD_DIR: str = "uploads"
@@ -45,9 +80,19 @@ class Settings(BaseSettings):
     ]
 
     # AI / ML Classifier Configuration
+    AI_PROVIDER: str = "clip"  # Primary offline: "clip" | alternatives: "gemini", "onnx", "development"
+    CLIP_ONNX_FILENAME: str = "clip_vision_s0.onnx"
+    CLIP_EMBEDDINGS_FILENAME: str = "clip_text_embeddings.npy"
+    CLIP_MODEL_CARD_FILENAME: str = "clip_model_card.json"
+    CLIP_CONFIDENCE_THRESHOLD: float = 0.42
+    GEMINI_API_KEY: Optional[str] = None
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_TIMEOUT_SECONDS: float = 25.0
+    GEMINI_MAX_IMAGE_SIDE: int = 1024
     AI_CONFIDENCE_THRESHOLD: float = 0.60
     AI_MODEL_PATH: Optional[str] = "app/models_ml/waste_classifier.onnx"
     IMAGE_INPUT_SIZE: int = 224
+    ENABLE_CLIP_VERIFIER: bool = False
 
     @property
     def max_upload_bytes(self) -> int:
@@ -74,12 +119,35 @@ class Settings(BaseSettings):
         # Exclude wildcard '*' for strict CORS in production
         return [o for o in origins if o != "*"]
 
+    @field_validator("ENVIRONMENT", mode="before")
+    @classmethod
+    def validate_environment(cls, v: str) -> str:
+        env = (v or "development").strip().lower()
+        if env not in ALLOWED_ENVIRONMENTS:
+            raise ValueError(
+                f"Invalid ENVIRONMENT '{env}'. Expected one of: {', '.join(sorted(ALLOWED_ENVIRONMENTS))}."
+            )
+        return env
+
+    @field_validator("AI_PROVIDER", mode="before")
+    @classmethod
+    def validate_ai_provider(cls, v: str) -> str:
+        prov = (v or "clip").strip().lower()
+        if prov not in {"clip", "gemini", "onnx", "development"}:
+            raise ValueError("Invalid AI_PROVIDER. Expected 'clip', 'gemini', 'onnx', or 'development'.")
+        return prov
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
         if isinstance(v, str):
             return [i.strip() for i in v.split(",") if i.strip()]
         return v
+
+    @model_validator(mode="after")
+    def _enforce_production_security(self) -> "Settings":
+        validate_production_security(self)
+        return self
 
     model_config = SettingsConfigDict(
         env_file=".env",

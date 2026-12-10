@@ -5,7 +5,6 @@
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
-// Token Storage Keys
 const TOKEN_KEY = 'ecocycle_token';
 const USER_KEY = 'ecocycle_user';
 const ROLE_KEY = 'ecocycle_user_role';
@@ -61,8 +60,19 @@ export const authStorage = {
   },
 };
 
+function buildQuery(params = {}) {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '' && value !== 'All') {
+      query.append(key, String(value));
+    }
+  });
+  const str = query.toString();
+  return str ? `?${str}` : '';
+}
+
 /**
- * Generic API request handler with automatic auth header injection
+ * Generic API request handler with automatic auth header injection.
  */
 async function request(endpoint, options = {}) {
   const url = `${API_BASE_URL}${endpoint}`;
@@ -73,35 +83,29 @@ async function request(endpoint, options = {}) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  // If body is NOT FormData, set application/json
   if (options.body && !(options.body instanceof FormData)) {
     headers['Content-Type'] = 'application/json';
   }
 
-  const config = {
-    ...options,
-    headers,
-  };
-
   try {
-    const response = await fetch(url, config);
+    const response = await fetch(url, { ...options, headers });
 
-    // Handle 401 Unauthorized (expired or invalid token)
     if (response.status === 401 && !endpoint.includes('/login') && !endpoint.includes('/register')) {
       authStorage.clear();
       window.dispatchEvent(new CustomEvent('ecocycle_unauthorized'));
     }
 
-    const contentType = response.headers.get('content-type');
-    const isJson = contentType && contentType.includes('application/json');
+    const contentType = response.headers.get('content-type') || '';
+    const isJson = contentType.includes('application/json');
     const data = isJson ? await response.json() : await response.text();
 
     if (!response.ok) {
-      const errorMessage =
-        (isJson && data?.detail) ||
+      const detail =
+        (isJson && typeof data?.detail === 'string' && data.detail) ||
+        (isJson && Array.isArray(data?.detail) && data.detail.map((d) => d.msg).join(', ')) ||
         (isJson && data?.message) ||
         `Request failed with status ${response.status}`;
-      const error = new Error(errorMessage);
+      const error = new Error(detail);
       error.status = response.status;
       error.data = data;
       throw error;
@@ -117,7 +121,47 @@ async function request(endpoint, options = {}) {
 }
 
 /**
- * Resolve relative image paths (/uploads/...) to full backend URLs
+ * Authenticated file download helper (CSV / JSON exports).
+ */
+async function downloadWithAuth(endpoint, fallbackFilename) {
+  const url = `${API_BASE_URL}${endpoint}`;
+  const token = authStorage.getToken();
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+
+  const response = await fetch(url, { method: 'GET', headers });
+  if (response.status === 401) {
+    authStorage.clear();
+    window.dispatchEvent(new CustomEvent('ecocycle_unauthorized'));
+  }
+  if (!response.ok) {
+    let message = `Export failed with status ${response.status}`;
+    try {
+      const errData = await response.json();
+      if (errData?.detail) message = errData.detail;
+    } catch {
+      // ignore non-json
+    }
+    throw new Error(message);
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get('content-disposition') || '';
+  const match = disposition.match(/filename="?([^";\n]+)"?/i);
+  const filename = match?.[1] || fallbackFilename;
+
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(objectUrl);
+  return filename;
+}
+
+/**
+ * Resolve relative image paths (/uploads/...) to full backend URLs.
  */
 export function getImageUrl(imagePath) {
   if (!imagePath) return '';
@@ -131,7 +175,7 @@ export function getImageUrl(imagePath) {
 }
 
 // ----------------------------------------------------------------------
-// 1. Authentication APIs
+// 1. Authentication & Health APIs
 // ----------------------------------------------------------------------
 export const authApi = {
   register: async ({ name, email, password }) => {
@@ -156,14 +200,25 @@ export const authApi = {
   },
 
   getMe: async () => {
-    return await request('/api/auth/me', {
-      method: 'GET',
+    return await request('/api/auth/me', { method: 'GET' });
+  },
+
+  changePassword: async ({ current_password, new_password }) => {
+    return await request('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password, new_password }),
     });
   },
 };
 
+export const healthApi = {
+  getStatus: async () => {
+    return await request('/api/health', { method: 'GET' });
+  },
+};
+
 // ----------------------------------------------------------------------
-// 2. Waste Identification & Reports APIs
+// 2. Waste Identification, Search, Taxonomy & Feedback APIs
 // ----------------------------------------------------------------------
 export const wasteApi = {
   identify: async (file) => {
@@ -176,108 +231,131 @@ export const wasteApi = {
   },
 
   getReports: async (params = {}) => {
-    const query = new URLSearchParams();
-    if (params.page) query.append('page', params.page);
-    if (params.limit) query.append('limit', params.limit);
-    const qs = query.toString() ? `?${query.toString()}` : '';
-    return await request(`/api/waste/reports${qs}`, {
-      method: 'GET',
-    });
+    const qs = buildQuery({ page: params.page, limit: params.limit });
+    return await request(`/api/waste/reports${qs}`, { method: 'GET' });
   },
 
   getReportById: async (id) => {
-    return await request(`/api/waste/reports/${id}`, {
-      method: 'GET',
-    });
+    return await request(`/api/waste/reports/${id}`, { method: 'GET' });
   },
 
   deleteReport: async (id) => {
-    return await request(`/api/waste/reports/${id}`, {
-      method: 'DELETE',
+    return await request(`/api/waste/reports/${id}`, { method: 'DELETE' });
+  },
+
+  search: async (q, limit = 15) => {
+    const qs = buildQuery({ q, limit });
+    return await request(`/api/waste/search${qs}`, { method: 'GET' });
+  },
+
+  getTaxonomy: async () => {
+    return await request('/api/waste/taxonomy', { method: 'GET' });
+  },
+
+  submitFeedback: async (reportId, payload) => {
+    return await request(`/api/waste/reports/${reportId}/feedback`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 };
 
 // ----------------------------------------------------------------------
-// 3. User Collection Requests APIs
+// 3. Citizen Collection Requests APIs
 // ----------------------------------------------------------------------
 export const collectionApi = {
-  create: async ({ waste_report_id, waste_type, quantity, location, additional_notes }) => {
+  create: async ({
+    waste_report_id,
+    waste_type,
+    quantity,
+    location,
+    additional_notes,
+    lat,
+    lng,
+  }) => {
+    const payload = {
+      waste_report_id,
+      waste_type,
+      quantity,
+      location,
+      additional_notes,
+    };
+    if (typeof lat === 'number' && !Number.isNaN(lat)) payload.lat = lat;
+    if (typeof lng === 'number' && !Number.isNaN(lng)) payload.lng = lng;
+
     return await request('/api/collection-requests', {
       method: 'POST',
-      body: JSON.stringify({
-        waste_report_id,
-        waste_type,
-        quantity,
-        location,
-        additional_notes,
-      }),
+      body: JSON.stringify(payload),
     });
   },
 
   getAll: async (params = {}) => {
-    const query = new URLSearchParams();
-    if (params.page) query.append('page', params.page);
-    if (params.limit) query.append('limit', params.limit);
-    const qs = query.toString() ? `?${query.toString()}` : '';
-    return await request(`/api/collection-requests${qs}`, {
-      method: 'GET',
-    });
+    const qs = buildQuery({ page: params.page, limit: params.limit });
+    return await request(`/api/collection-requests${qs}`, { method: 'GET' });
   },
 
   getById: async (id) => {
-    return await request(`/api/collection-requests/${id}`, {
-      method: 'GET',
-    });
+    return await request(`/api/collection-requests/${id}`, { method: 'GET' });
   },
 
   cancel: async (id) => {
-    return await request(`/api/collection-requests/${id}`, {
-      method: 'DELETE',
-    });
+    return await request(`/api/collection-requests/${id}`, { method: 'DELETE' });
   },
 };
 
 // ----------------------------------------------------------------------
-// 4. Administrator Collection Management APIs
+// 4. Administrator Operations, Analytics & Governance APIs
 // ----------------------------------------------------------------------
 export const adminApi = {
-  getCollectionRequests: async (options = null) => {
-    let qs = '';
-    if (typeof options === 'string') {
-      qs = options && options !== 'All' ? `?status=${encodeURIComponent(options.toLowerCase())}` : '';
-    } else if (options && typeof options === 'object') {
-      const query = new URLSearchParams();
-      if (options.status && options.status !== 'All') query.append('status', options.status.toLowerCase());
-      if (options.waste_type) query.append('waste_type', options.waste_type);
-      if (options.from_date) query.append('from_date', options.from_date);
-      if (options.to_date) query.append('to_date', options.to_date);
-      if (options.search) query.append('search', options.search);
-      if (options.page) query.append('page', options.page);
-      if (options.limit) query.append('limit', options.limit);
-      qs = query.toString() ? `?${query.toString()}` : '';
-    }
-    return await request(`/api/admin/collection-requests${qs}`, {
-      method: 'GET',
-    });
+  getOverview: async () => {
+    return await request('/api/admin/overview', { method: 'GET' });
+  },
+
+  getStatusFunnel: async () => {
+    return await request('/api/admin/analytics/status-funnel', { method: 'GET' });
+  },
+
+  getTrend: async (period = '30d') => {
+    return await request(`/api/admin/analytics/trend${buildQuery({ period })}`, { method: 'GET' });
+  },
+
+  getWasteByCategory: async () => {
+    return await request('/api/admin/analytics/waste-by-category', { method: 'GET' });
+  },
+
+  getTopLocations: async (limit = 10) => {
+    return await request(`/api/admin/analytics/top-locations${buildQuery({ limit })}`, { method: 'GET' });
+  },
+
+  getCollectionRequests: async (options = {}) => {
+    const normalized =
+      typeof options === 'string'
+        ? { status: options }
+        : {
+            status: options?.status ? String(options.status).toLowerCase() : undefined,
+            waste_type: options?.waste_type,
+            from_date: options?.from_date,
+            to_date: options?.to_date,
+            search: options?.search,
+            page: options?.page,
+            limit: options?.limit,
+            sort_by: options?.sort_by,
+            sort_order: options?.sort_order,
+          };
+    const qs = buildQuery(normalized);
+    return await request(`/api/admin/collection-requests${qs}`, { method: 'GET' });
   },
 
   getCollectionRequestById: async (id) => {
-    return await request(`/api/admin/collection-requests/${id}`, {
-      method: 'GET',
-    });
+    return await request(`/api/admin/collection-requests/${id}`, { method: 'GET' });
   },
 
   getCollectionStats: async () => {
-    return await request('/api/admin/collection-requests/stats', {
-      method: 'GET',
-    });
+    return await request('/api/admin/collection-requests/stats', { method: 'GET' });
   },
 
   acceptRequest: async (id) => {
-    return await request(`/api/admin/collection-requests/${id}/accept`, {
-      method: 'PATCH',
-    });
+    return await request(`/api/admin/collection-requests/${id}/accept`, { method: 'PATCH' });
   },
 
   rejectRequest: async (id, reason = '') => {
@@ -295,14 +373,94 @@ export const adminApi = {
   },
 
   collectRequest: async (id) => {
-    return await request(`/api/admin/collection-requests/${id}/collect`, {
-      method: 'PATCH',
-    });
+    return await request(`/api/admin/collection-requests/${id}/collect`, { method: 'PATCH' });
   },
 
   completeRequest: async (id) => {
-    return await request(`/api/admin/collection-requests/${id}/complete`, {
-      method: 'PATCH',
+    return await request(`/api/admin/collection-requests/${id}/complete`, { method: 'PATCH' });
+  },
+
+  exportRequestsCsv: async (options = {}) => {
+    const qs = buildQuery({
+      status: options?.status ? String(options.status).toLowerCase() : undefined,
+      waste_type: options?.waste_type,
+      from_date: options?.from_date,
+      to_date: options?.to_date,
+      search: options?.search,
     });
+    return await downloadWithAuth(
+      `/api/admin/collection-requests/export.csv${qs}`,
+      'ecocycle-collection-requests.csv'
+    );
+  },
+
+  getWasteReports: async (params = {}) => {
+    const qs = buildQuery({
+      page: params.page,
+      limit: params.limit,
+      waste_type: params.waste_type,
+      search: params.search,
+      low_confidence: params.low_confidence !== undefined ? params.low_confidence : undefined,
+    });
+    return await request(`/api/admin/waste-reports${qs}`, { method: 'GET' });
+  },
+
+  deleteWasteReport: async (reportId) => {
+    return await request(`/api/admin/waste-reports/${reportId}`, { method: 'DELETE' });
+  },
+
+  getUsers: async (params = {}) => {
+    const qs = buildQuery({
+      page: params.page,
+      limit: params.limit,
+      search: params.search,
+      role: params.role,
+      is_active: params.is_active !== '' && params.is_active !== undefined ? params.is_active : undefined,
+    });
+    return await request(`/api/admin/users${qs}`, { method: 'GET' });
+  },
+
+  updateUserRole: async (userId, role) => {
+    return await request(`/api/admin/users/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+  },
+
+  toggleUserActive: async (userId, isActive) => {
+    return await request(`/api/admin/users/${userId}/deactivate`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: isActive }),
+    });
+  },
+
+  getFeedback: async (params = {}) => {
+    const qs = buildQuery({
+      page: params.page,
+      limit: params.limit,
+      review_status: params.review_status,
+    });
+    return await request(`/api/admin/feedback${qs}`, { method: 'GET' });
+  },
+
+  reviewFeedback: async (feedbackId, payload) => {
+    return await request(`/api/admin/feedback/${feedbackId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  exportFeedback: async () => {
+    return await request('/api/admin/feedback/export', { method: 'GET' });
+  },
+
+  getAuditLog: async (params = {}) => {
+    const qs = buildQuery({
+      page: params.page,
+      limit: params.limit,
+      action: params.action,
+      admin_id: params.admin_id,
+    });
+    return await request(`/api/admin/audit-log${qs}`, { method: 'GET' });
   },
 };

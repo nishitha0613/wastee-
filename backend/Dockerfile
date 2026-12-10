@@ -1,42 +1,68 @@
 # ===================================================
 # Dockerfile for Smart Waste Management Backend API
-# Multi-stage / optimized slim Python runtime
+# Multi-stage production container with non-root user
 # ===================================================
 
-FROM python:3.11-slim
+# ---------------------------------------------------
+# Stage 1: Builder (compile wheels & create lean venv)
+# ---------------------------------------------------
+FROM python:3.11-slim AS builder
 
-# Prevent Python from buffering stdout/stderr and writing .pyc files
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PORT=8000
+    PYTHONUNBUFFERED=1
 
-# Set working directory inside container
-WORKDIR /app
+WORKDIR /build
 
-# Install system dependencies (curl for healthchecks, build tools for packages)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
     gcc \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy and install python dependencies
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
+# ---------------------------------------------------
+# Stage 2: Runtime (minimal slim image + appuser)
+# ---------------------------------------------------
+FROM python:3.11-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8000 \
+    PATH="/opt/venv/bin:$PATH"
+
+WORKDIR /app
+
+# Install runtime-only OS packages (libpq5 for psycopg2, curl for healthcheck)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    libpq5 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy pre-built virtual environment from builder
+COPY --from=builder /opt/venv /opt/venv
+
+# Create non-root system user
+RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser
+
 # Copy application source code and migrations
 COPY . /app
 
-# Ensure uploads directory exists with write permissions
-RUN mkdir -p /app/uploads && chmod -R 755 /app/uploads
+# Ensure uploads directory exists and grant permissions to non-root user
+RUN mkdir -p /app/uploads && \
+    chown -R appuser:appuser /app && \
+    chmod -R 755 /app/uploads && \
+    chmod +x /app/start.sh
 
-# Expose backend port
+USER appuser
+
 EXPOSE 8000
 
-# Define container health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -f http://localhost:8000/api/health || exit 1
 
-# Start container using production startup script
 CMD ["/app/start.sh"]

@@ -1,7 +1,10 @@
+import csv
+import io
 import logging
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
@@ -15,6 +18,7 @@ from app.schemas.collection_request import (
     RejectRequestPayload,
     CollectionStatsResponse,
 )
+from app.utils.audit import record_audit_log
 from app.utils.dependencies import get_current_admin
 
 logger = logging.getLogger("app.routers.admin_collection")
@@ -24,7 +28,6 @@ router = APIRouter(
     tags=["Admin - Collection Management"],
 )
 
-# Centralized status transition rules (Strict state machine: submitted -> accepted -> scheduled -> collected -> completed, or submitted -> rejected)
 ALLOWED_TRANSITIONS = {
     CollectionStatus.SUBMITTED.value: [
         CollectionStatus.ACCEPTED.value,
@@ -45,7 +48,6 @@ ALLOWED_TRANSITIONS = {
 
 
 def validate_status_transition(current_status: str, target_status: str) -> None:
-    """Ensure that the state transition conforms to the defined lifecycle rules."""
     allowed = ALLOWED_TRANSITIONS.get(current_status, [])
     if target_status not in allowed:
         raise HTTPException(
@@ -55,30 +57,6 @@ def validate_status_transition(current_status: str, target_status: str) -> None:
                 f"Allowed target states: {allowed if allowed else 'None (Terminal state)'}."
             ),
         )
-
-
-@router.get(
-    "/stats",
-    response_model=CollectionStatsResponse,
-    summary="Get collection request counts by status",
-    description="Returns aggregate counts across all collection request statuses for the administrative overview.",
-)
-def get_collection_statistics(
-    current_admin: User = Depends(get_current_admin),
-    db: Session = Depends(get_db),
-):
-    counts = {s.value: 0 for s in CollectionStatus}
-    rows = (
-        db.query(CollectionRequest.status, func.count(CollectionRequest.id))
-        .group_by(CollectionRequest.status)
-        .all()
-    )
-    for st, cnt in rows:
-        if st in counts:
-            counts[st] = cnt
-
-    counts["total"] = sum(counts.values())
-    return CollectionStatsResponse(**counts)
 
 
 def parse_date_param(param: Optional[str], param_name: str) -> Optional[datetime]:
@@ -99,61 +77,27 @@ def parse_date_param(param: Optional[str], param_name: str) -> Optional[datetime
             )
 
 
-@router.get(
-    "",
-    response_model=PaginatedResponse[AdminCollectionRequestResponse],
-    summary="List all collection requests with search, filter, and pagination",
-    description="Retrieves collection requests with filtering by status, waste_type, date range, search query across user and location, and pagination.",
-)
-def list_all_collection_requests(
-    status_filter: Optional[str] = Query(
-        None, alias="status", description="Filter requests by status (e.g. submitted, accepted)"
-    ),
-    waste_type: Optional[str] = Query(
-        None, description="Filter requests by waste category (e.g. Plastic, Organic)"
-    ),
-    from_date: Optional[str] = Query(
-        None, description="Filter requests submitted on or after this timestamp (ISO or YYYY-MM-DD)"
-    ),
-    to_date: Optional[str] = Query(
-        None, description="Filter requests submitted on or before this timestamp (ISO or YYYY-MM-DD)"
-    ),
-    start_date: Optional[str] = Query(
-        None, include_in_schema=False, description="Alias for from_date"
-    ),
-    end_date: Optional[str] = Query(
-        None, include_in_schema=False, description="Alias for to_date"
-    ),
-    search: Optional[str] = Query(
-        None, description="Search query across user name, email, waste type, and location"
-    ),
-    page: int = Query(1, ge=1, description="Page number (1-indexed)"),
-    limit: int = Query(10, ge=1, le=100, description="Items per page (max 100)"),
-    current_admin: User = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+def _apply_collection_filters(
+    query,
+    status_filter: Optional[str],
+    waste_type: Optional[str],
+    raw_from: Optional[str],
+    raw_to: Optional[str],
+    search: Optional[str],
 ):
-    query = db.query(CollectionRequest).join(User, CollectionRequest.user_id == User.id)
-
-    # 1. Filter by status
     if status_filter and status_filter.strip():
         query = query.filter(CollectionRequest.status == status_filter.strip().lower())
 
-    # 2. Filter by waste type
     if waste_type and waste_type.strip():
         query = query.filter(CollectionRequest.waste_type.ilike(waste_type.strip()))
 
-    # 3. Filter by date range
-    raw_from = from_date or start_date
-    raw_to = to_date or end_date
     dt_from = parse_date_param(raw_from, "from_date")
     dt_to = parse_date_param(raw_to, "to_date")
-
     if dt_from:
         query = query.filter(CollectionRequest.requested_at >= dt_from)
     if dt_to:
         query = query.filter(CollectionRequest.requested_at <= dt_to)
 
-    # 4. Search across user name, email, waste type, and location
     if search and search.strip():
         pattern = f"%{search.strip()}%"
         query = query.filter(
@@ -164,8 +108,130 @@ def list_all_collection_requests(
                 CollectionRequest.location.ilike(pattern),
             )
         )
+    return query
 
-    # 5. Pagination
+
+@router.get(
+    "/stats",
+    response_model=CollectionStatsResponse,
+    summary="Get collection request counts by status",
+)
+def get_collection_statistics(
+    current_admin: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    counts = {s.value: 0 for s in CollectionStatus}
+    rows = (
+        db.query(CollectionRequest.status, func.count(CollectionRequest.id))
+        .group_by(CollectionRequest.status)
+        .all()
+    )
+    for st, cnt in rows:
+        if st in counts:
+            counts[st] = cnt
+
+    counts["total"] = sum(counts.values())
+    return CollectionStatsResponse(**counts)
+
+
+@router.get(
+    "/export.csv",
+    summary="Export filtered collection requests as CSV",
+)
+def export_collection_requests_csv(
+    status_filter: Optional[str] = Query(None, alias="status"),
+    waste_type: Optional[str] = Query(None),
+    from_date: Optional[str] = Query(None),
+    to_date: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    current_admin: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    query = db.query(CollectionRequest).join(User, CollectionRequest.user_id == User.id)
+    query = _apply_collection_filters(query, status_filter, waste_type, from_date, to_date, search)
+    rows = query.order_by(CollectionRequest.requested_at.desc()).all()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([
+        "id",
+        "citizen_name",
+        "citizen_email",
+        "waste_type",
+        "quantity",
+        "location",
+        "lat",
+        "lng",
+        "status",
+        "requested_at",
+        "scheduled_date",
+        "completed_at",
+        "rejection_reason",
+        "additional_notes",
+    ])
+    for r in rows:
+        writer.writerow([
+            r.id,
+            r.user.name if r.user else "",
+            r.user.email if r.user else "",
+            r.waste_type,
+            r.quantity or "",
+            r.location,
+            r.lat if r.lat is not None else "",
+            r.lng if r.lng is not None else "",
+            r.status,
+            r.requested_at.isoformat() if r.requested_at else "",
+            r.scheduled_date.isoformat() if r.scheduled_date else "",
+            r.completed_at.isoformat() if r.completed_at else "",
+            r.rejection_reason or "",
+            r.additional_notes or "",
+        ])
+
+    record_audit_log(
+        db,
+        admin_id=current_admin.id,
+        action="export_collection_requests_csv",
+        target_type="collection_request",
+        details={"count": len(rows), "status": status_filter, "waste_type": waste_type},
+    )
+    db.commit()
+
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=ecocycle_collection_requests.csv"},
+    )
+
+
+@router.get(
+    "",
+    response_model=PaginatedResponse[AdminCollectionRequestResponse],
+    summary="List all collection requests with search, filter, and pagination",
+)
+def list_all_collection_requests(
+    status_filter: Optional[str] = Query(None, alias="status"),
+    waste_type: Optional[str] = Query(None),
+    from_date: Optional[str] = Query(None),
+    to_date: Optional[str] = Query(None),
+    start_date: Optional[str] = Query(None, include_in_schema=False),
+    end_date: Optional[str] = Query(None, include_in_schema=False),
+    search: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    limit: int = Query(10, ge=1, le=100),
+    current_admin: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    query = db.query(CollectionRequest).join(User, CollectionRequest.user_id == User.id)
+    query = _apply_collection_filters(
+        query,
+        status_filter,
+        waste_type,
+        from_date or start_date,
+        to_date or end_date,
+        search,
+    )
+
     total = query.count()
     offset = (page - 1) * limit
     items = query.order_by(CollectionRequest.requested_at.desc()).offset(offset).limit(limit).all()
@@ -176,18 +242,13 @@ def list_all_collection_requests(
     "/{request_id}",
     response_model=AdminCollectionRequestResponse,
     summary="Get detailed collection request by ID",
-    description="Retrieves complete collection request information including associated user details.",
 )
 def get_admin_collection_request(
     request_id: int,
     current_admin: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    req = (
-        db.query(CollectionRequest)
-        .filter(CollectionRequest.id == request_id)
-        .first()
-    )
+    req = db.query(CollectionRequest).filter(CollectionRequest.id == request_id).first()
     if not req:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -200,27 +261,27 @@ def get_admin_collection_request(
     "/{request_id}/accept",
     response_model=AdminCollectionRequestResponse,
     summary="Accept a submitted collection request",
-    description="Transitions a request from 'submitted' to 'accepted'.",
 )
 def accept_collection_request(
     request_id: int,
     current_admin: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    req = (
-        db.query(CollectionRequest)
-        .filter(CollectionRequest.id == request_id)
-        .first()
-    )
+    req = db.query(CollectionRequest).filter(CollectionRequest.id == request_id).first()
     if not req:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Collection request not found.",
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection request not found.")
 
     validate_status_transition(req.status, CollectionStatus.ACCEPTED.value)
 
     req.status = CollectionStatus.ACCEPTED.value
+    req.assigned_to = current_admin.id
+    record_audit_log(
+        db,
+        admin_id=current_admin.id,
+        action="accept_collection_request",
+        target_type="collection_request",
+        target_id=req.id,
+    )
     db.commit()
     db.refresh(req)
     return req
@@ -230,7 +291,6 @@ def accept_collection_request(
     "/{request_id}/reject",
     response_model=AdminCollectionRequestResponse,
     summary="Reject a collection request",
-    description="Transitions a request to 'rejected' with an optional rejection reason.",
 )
 def reject_collection_request(
     request_id: int,
@@ -238,28 +298,25 @@ def reject_collection_request(
     current_admin: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    req = (
-        db.query(CollectionRequest)
-        .filter(CollectionRequest.id == request_id)
-        .first()
-    )
+    req = db.query(CollectionRequest).filter(CollectionRequest.id == request_id).first()
     if not req:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Collection request not found.",
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection request not found.")
 
     validate_status_transition(req.status, CollectionStatus.REJECTED.value)
 
     req.status = CollectionStatus.REJECTED.value
+    req.assigned_to = current_admin.id
     if payload and payload.reason:
-        reason_note = f"[Rejection Reason]: {payload.reason.strip()}"
-        req.additional_notes = (
-            f"{req.additional_notes}\n{reason_note}"
-            if req.additional_notes
-            else reason_note
-        )
+        req.rejection_reason = payload.reason.strip()
 
+    record_audit_log(
+        db,
+        admin_id=current_admin.id,
+        action="reject_collection_request",
+        target_type="collection_request",
+        target_id=req.id,
+        details={"reason": req.rejection_reason},
+    )
     db.commit()
     db.refresh(req)
     return req
@@ -269,7 +326,6 @@ def reject_collection_request(
     "/{request_id}/schedule",
     response_model=AdminCollectionRequestResponse,
     summary="Schedule an accepted collection request",
-    description="Transitions a request from 'accepted' to 'scheduled' and assigns the pickup date/time.",
 )
 def schedule_collection_request(
     request_id: int,
@@ -277,21 +333,23 @@ def schedule_collection_request(
     current_admin: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    req = (
-        db.query(CollectionRequest)
-        .filter(CollectionRequest.id == request_id)
-        .first()
-    )
+    req = db.query(CollectionRequest).filter(CollectionRequest.id == request_id).first()
     if not req:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Collection request not found.",
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection request not found.")
 
     validate_status_transition(req.status, CollectionStatus.SCHEDULED.value)
 
     req.status = CollectionStatus.SCHEDULED.value
     req.scheduled_date = payload.scheduled_date
+    req.assigned_to = current_admin.id
+    record_audit_log(
+        db,
+        admin_id=current_admin.id,
+        action="schedule_collection_request",
+        target_type="collection_request",
+        target_id=req.id,
+        details={"scheduled_date": payload.scheduled_date.isoformat()},
+    )
     db.commit()
     db.refresh(req)
     return req
@@ -301,27 +359,26 @@ def schedule_collection_request(
     "/{request_id}/collect",
     response_model=AdminCollectionRequestResponse,
     summary="Mark collection request as collected",
-    description="Transitions a request from 'scheduled' to 'collected'.",
 )
 def mark_collection_as_collected(
     request_id: int,
     current_admin: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    req = (
-        db.query(CollectionRequest)
-        .filter(CollectionRequest.id == request_id)
-        .first()
-    )
+    req = db.query(CollectionRequest).filter(CollectionRequest.id == request_id).first()
     if not req:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Collection request not found.",
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection request not found.")
 
     validate_status_transition(req.status, CollectionStatus.COLLECTED.value)
 
     req.status = CollectionStatus.COLLECTED.value
+    record_audit_log(
+        db,
+        admin_id=current_admin.id,
+        action="collect_collection_request",
+        target_type="collection_request",
+        target_id=req.id,
+    )
     db.commit()
     db.refresh(req)
     return req
@@ -331,28 +388,27 @@ def mark_collection_as_collected(
     "/{request_id}/complete",
     response_model=AdminCollectionRequestResponse,
     summary="Mark collection request as completed",
-    description="Transitions a request from 'collected' to 'completed' and automatically stamps the completion date.",
 )
 def complete_collection_request(
     request_id: int,
     current_admin: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    req = (
-        db.query(CollectionRequest)
-        .filter(CollectionRequest.id == request_id)
-        .first()
-    )
+    req = db.query(CollectionRequest).filter(CollectionRequest.id == request_id).first()
     if not req:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Collection request not found.",
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection request not found.")
 
     validate_status_transition(req.status, CollectionStatus.COMPLETED.value)
 
     req.status = CollectionStatus.COMPLETED.value
     req.completed_at = datetime.now(timezone.utc)
+    record_audit_log(
+        db,
+        admin_id=current_admin.id,
+        action="complete_collection_request",
+        target_type="collection_request",
+        target_id=req.id,
+    )
     db.commit()
     db.refresh(req)
     return req

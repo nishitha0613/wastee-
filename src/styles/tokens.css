@@ -1,0 +1,122 @@
+/* ==========================================================================
+   Verity Design System Tokens — EcoCycle
+   Deep Navy · Warm Cream · Coral Accent · Restrained Semantic Eco Green
+   ========================================================================== */
+
+:root {
+  /* Deep Navy Base */
+  --navy-950: #0B1120;
+  --navy-900: #0F172A;
+  --navy-800: #17233D;
+  --navy-700: #233356;
+  --navy-600: #33476E;
+  --navy-500: #475D85;
+
+  /* Warm Cream Surfaces */
+  --cream-50: #FDFBF7;
+  --cream-100: #FAF7F2;
+  --cream-200: #F2ECE1;
+  --cream-300: #E5DDD0;
+  --cream-400: #D4C9B8;
+
+  /* Coral Accent */
+  --coral-100: #FDECE9;
+  --coral-200: #FAD3CD;
+  --coral-400: #F68779;
+  --coral-500: #F26B5B;
+  --coral-600: #DE5242;
+  --coral-700: #B83A2C;
+
+  /* Restrained Semantic Eco Green (strictly for recyclable/eco/success states) */
+  --eco-100: #E7F5EE;
+  --eco-200: #C3E7D4;
+  --eco-500: #2E855E;
+  --eco-600: #236B4B;
+  --eco-700: #195138;
+
+  /* Semantic Status Palette */
+  --amber-100: #FEF3C7;
+  --amber-500: #D97706;
+  --amber-700: #92400E;
+
+  --blue-100: #E0F2FE;
+  --blue-600: #0284C7;
+  --blue-800: #075985;
+
+  --red-100: #FEE2E2;
+  --red-500: #DC2626;
+  --red-700: #991B1B;
+
+  --purple-100: #F3E8FF;
+  --purple-700: #6B21A8;
+
+  /* Text Tokens (WCAG AA compliant on cream & white) */
+  --text-primary: #0F172A;
+  --text-secondary: #334155;
+  --text-muted: #526075;
+  --text-on-navy: #FDFBF7;
+  --text-on-navy-muted: #CBD5E1;
+
+  /* Surfaces & Glassmorphism */
+  --surface-page: var(--cream-100);
+  --surface-card: #FFFFFF;
+  --surface-elevated: var(--cream-50);
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-bg-navy: rgba(15, 23, 42, 0.86);
+  --glass-border: 1px solid rgba(15, 23, 42, 0.08);
+  --glass-border-strong: 1px solid rgba(15, 23, 42, 0.14);
+  --glass-blur: blur(14px);
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-sm: 0 4px 12px rgba(15, 23, 42, 0.05);
+  --shadow-glass: 0 12px 32px -8px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 24px 48px -12px rgba(15, 23, 42, 0.14);
+
+  /* Radii */
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-pill: 9999px;
+
+  /* Typography */
+  --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Layout */
+  --container-max: 1240px;
+  --navbar-height: 72px;
+  --sidebar-width: 264px;
+  --sidebar-collapsed-width: 80px;
+
+  /* Z-index Scale */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-header: 40;
+  --z-drawer: 60;
+  --z-modal: 80;
+  --z-toast: 100;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 160ms;
+  --duration-base: 240ms;
+  --duration-slow: 400ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

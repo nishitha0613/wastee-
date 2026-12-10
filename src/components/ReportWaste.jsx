@@ -1,420 +1,339 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Camera, 
-  MapPin, 
-  UploadCloud, 
-  Trash2, 
-  CheckCircle2, 
-  AlertCircle, 
-  Sparkles, 
-  ArrowRight, 
-  FileText, 
-  RotateCcw
+import L from 'leaflet';
+import {
+  MapPin,
+  Navigation,
+  CheckCircle2,
+  AlertCircle,
+  Sparkles,
+  ArrowRight,
+  RotateCcw,
+  FileText,
 } from 'lucide-react';
-
 import { collectionApi } from '../services/api';
+import { createCoralPinIcon } from '../utils/leafletHelpers';
+import {
+  Badge,
+  Button,
+  GlassPanel,
+  Input,
+  Mascot,
+  Select,
+  Textarea,
+} from './ui';
 
-export default function ReportWaste({ initialData, onViewMyReports, onAddReport }) {
-  const [photo, setPhoto] = useState(initialData?.photo || null);
-  const [photoName, setPhotoName] = useState(initialData?.photoName || '');
+const DEFAULT_CENTER = [12.9716, 77.5946]; // Bengaluru
+
+export default function ReportWaste({ initialData, onViewMyReports }) {
   const [wasteType, setWasteType] = useState(initialData?.wasteType || 'Plastic');
+  const [quantity, setQuantity] = useState('Medium (1–2 bags)');
   const [location, setLocation] = useState(initialData?.location || '');
-  const [description, setDescription] = useState(initialData?.description || '');
-  const [severity, setSeverity] = useState('Medium');
+  const [additionalNotes, setAdditionalNotes] = useState(initialData?.description || '');
   const [wasteReportId, setWasteReportId] = useState(initialData?.wasteReportId || null);
+  const [coords, setCoords] = useState({ lat: null, lng: null });
+  const [geoStatus, setGeoStatus] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSubmitted, setIsSubmitted] = useState(false);
-  const [reportId, setReportId] = useState('CR-1');
-  const [errors, setErrors] = useState({});
-  const [dragActive, setDragActive] = useState(false);
-  const fileInputRef = useRef(null);
+  const [submittedReq, setSubmittedReq] = useState(null);
+  const [errorMessage, setErrorMessage] = useState('');
 
-  // Sync initialData if provided from Scanner
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const markerRef = useRef(null);
+
   useEffect(() => {
     if (initialData) {
-      if (initialData.photo) setPhoto(initialData.photo);
-      if (initialData.photoName) setPhotoName(initialData.photoName);
       if (initialData.wasteType) setWasteType(initialData.wasteType);
-      if (initialData.description) setDescription(initialData.description);
+      if (initialData.description) setAdditionalNotes(initialData.description);
       if (initialData.wasteReportId) setWasteReportId(initialData.wasteReportId);
+      if (initialData.location) setLocation(initialData.location);
     }
   }, [initialData]);
 
-  const wasteTypes = [
-    'Organic',
-    'Plastic',
-    'Paper',
-    'Glass',
-    'Metal',
-    'E-waste',
-    'Hazardous',
-    'Mixed Waste'
-  ];
+  // Initialize Leaflet pin-picker map
+  useEffect(() => {
+    if (!mapContainerRef.current || mapInstanceRef.current || submittedReq) return undefined;
 
-  const severityLevels = ['Low', 'Medium', 'High'];
+    const map = L.map(mapContainerRef.current, {
+      center: DEFAULT_CENTER,
+      zoom: 12,
+      scrollWheelZoom: false,
+    });
 
-  const handlePhotoUpload = (file) => {
-    if (file && file.type.startsWith('image/')) {
-      const url = URL.createObjectURL(file);
-      setPhoto(url);
-      setPhotoName(file.name);
-      setErrors((prev) => ({ ...prev, photo: null }));
-    } else if (file) {
-      setErrors((prev) => ({ ...prev, photo: 'Please upload a valid image file (JPG, PNG, WEBP).' }));
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 19,
+    }).addTo(map);
+
+    map.on('click', (e) => {
+      const { lat, lng } = e.latlng;
+      const roundedLat = Number(lat.toFixed(6));
+      const roundedLng = Number(lng.toFixed(6));
+      setCoords({ lat: roundedLat, lng: roundedLng });
+      setGeoStatus(`Pinned at ${roundedLat}, ${roundedLng}`);
+    });
+
+    mapInstanceRef.current = map;
+    return () => {
+      map.remove();
+      mapInstanceRef.current = null;
+      markerRef.current = null;
+    };
+  }, [submittedReq]);
+
+  // Update marker whenever coords change
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (coords.lat !== null && coords.lng !== null) {
+      if (markerRef.current) {
+        markerRef.current.setLatLng([coords.lat, coords.lng]);
+      } else {
+        markerRef.current = L.marker([coords.lat, coords.lng], {
+          icon: createCoralPinIcon(),
+        }).addTo(map);
+      }
+      map.setView([coords.lat, coords.lng], Math.max(map.getZoom(), 14));
+    } else if (markerRef.current) {
+      markerRef.current.remove();
+      markerRef.current = null;
     }
-  };
+  }, [coords]);
 
-  const handleDrop = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragActive(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handlePhotoUpload(e.dataTransfer.files[0]);
+  const handleUseMyLocation = () => {
+    if (!navigator.geolocation) {
+      setGeoStatus('Geolocation is not supported by your browser. Click on the map to drop a pin.');
+      return;
     }
-  };
-
-  const handleSamplePhoto = () => {
-    setPhoto('/sample-report-waste.jpg');
-    setPhotoName('oak-st-curb-waste.jpg');
-    setLocation('Corner of Oak St & Maple Ave');
-    setDescription('Accumulated cardboard boxes, plastic jugs, and bottles along the sidewalk curb.');
-    setWasteType('Mixed Waste');
-    setErrors({});
+    setGeoStatus('Locating...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setCoords({ lat, lng });
+        setGeoStatus(`GPS locked: ${lat}, ${lng}`);
+        if (!location.trim()) {
+          setLocation(`GPS Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+        }
+      },
+      () => {
+        setGeoStatus('Unable to read GPS. You can click directly on the map to set a pin.');
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const newErrors = {};
-
-    if (!location.trim()) {
-      newErrors.location = 'Please specify the location (street, landmark, or area).';
-    }
-
-    if (Object.keys(newErrors).length > 0) {
-      setErrors(newErrors);
+    setErrorMessage('');
+    const cleanLocation = location.trim();
+    if (cleanLocation.length < 3) {
+      setErrorMessage('Please enter a street address or landmark (at least 3 characters).');
       return;
     }
 
     setIsSubmitting(true);
-    setErrors({});
-
     try {
-      const response = await collectionApi.create({
+      const created = await collectionApi.create({
         waste_report_id: wasteReportId || null,
         waste_type: wasteType,
-        quantity: `${severity} Volume`,
-        location: location.trim(),
-        additional_notes: description.trim() || undefined,
+        quantity,
+        location: cleanLocation,
+        additional_notes: additionalNotes.trim() || null,
+        lat: coords.lat,
+        lng: coords.lng,
       });
-
-      const generatedId = `CR-${response.id}`;
-      setReportId(generatedId);
-      setIsSubmitting(false);
-      setIsSubmitted(true);
-
-      if (onAddReport) {
-        onAddReport({
-          id: generatedId,
-          numericId: response.id,
-          wasteType: response.waste_type || wasteType,
-          location: response.location,
-          date: new Date(response.requested_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
-          status: 'Pending',
-          severity: severity,
-          image: photo,
-          description: response.additional_notes || description.trim() || 'No additional description provided.',
-          currentStage: 1, // 1: Reported/Submitted
-          rawStatus: response.status,
-          scheduledDate: response.scheduled_date,
-          completedAt: response.completed_at,
-        });
-      }
+      setSubmittedReq(created);
     } catch (err) {
+      setErrorMessage(err.message || 'Failed to submit collection request.');
+    } finally {
       setIsSubmitting(false);
-      setErrors({ general: err.message || 'Failed to submit collection request. Please check backend connection.' });
     }
   };
 
-  const handleResetForm = () => {
-    setPhoto(null);
-    setPhotoName('');
-    setWasteType('Plastic');
-    setLocation('');
-    setDescription('');
-    setSeverity('Medium');
+  const handleReset = () => {
+    setSubmittedReq(null);
     setWasteReportId(null);
-    setErrors({});
-    setIsSubmitted(false);
+    setLocation('');
+    setAdditionalNotes('');
+    setCoords({ lat: null, lng: null });
+    setGeoStatus('');
+    setErrorMessage('');
   };
 
+  if (submittedReq) {
+    return (
+      <section className="page-section">
+        <div className="container" style={{ maxWidth: 680 }}>
+          <GlassPanel className="card-pad" style={{ textAlign: 'center', padding: '2.5rem 2rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem' }}>
+              <Mascot state="success" size={88} />
+            </div>
+            <Badge tone="eco" style={{ marginBottom: '0.85rem' }}>
+              <CheckCircle2 size={14} />
+              <span>Pickup Request Submitted</span>
+            </Badge>
+            <h1 className="page-title" style={{ marginBottom: '0.5rem' }}>
+              Request CR-{submittedReq.id} Logged
+            </h1>
+            <p className="text-muted" style={{ maxWidth: 480, margin: '0 auto 1.5rem' }}>
+              Municipal dispatch has received your <strong>{submittedReq.waste_type}</strong> pickup
+              request at <strong>{submittedReq.location}</strong>. Track live status transitions in My Reports.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <Button variant="primary" onClick={() => onViewMyReports?.(`CR-${submittedReq.id}`)}>
+                <FileText size={16} />
+                <span>Track in My Reports</span>
+                <ArrowRight size={16} />
+              </Button>
+              <Button variant="secondary" onClick={handleReset}>
+                <RotateCcw size={16} />
+                <span>Submit Another Request</span>
+              </Button>
+            </div>
+          </GlassPanel>
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <section className="report-section">
-      <div className="container report-container">
-        {/* Page Title & Subtitle */}
-        <div className="report-header">
-          <div className="badge-pill">
-            <AlertCircle size={14} />
-            <span>Community Action</span>
-          </div>
-          <h1 className="page-title">Report Waste</h1>
-          <p className="subheading" style={{ maxWidth: '540px' }}>
-            Help keep your community clean by reporting waste in your area.
+    <section className="page-section">
+      <div className="container" style={{ maxWidth: 960 }}>
+        <div className="page-header">
+          <Badge tone="coral">
+            <Sparkles size={13} />
+            <span>Municipal Pickup Dispatch</span>
+          </Badge>
+          <h1 className="page-title" style={{ marginTop: '0.65rem' }}>
+            Request Waste Collection
+          </h1>
+          <p className="page-subtitle">
+            Schedule doorstep or street-hotspot pickup. Optionally attach GPS coordinates so dispatchers can locate the site on the live map.
           </p>
         </div>
 
-        {/* State A: Report Form */}
-        {!isSubmitted ? (
-          <form className="report-card" onSubmit={handleSubmit} noValidate>
-            {/* Top Error Alert if validation fails */}
-            {(errors.photo || errors.location || errors.general) && (
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.6rem',
-                backgroundColor: '#FDF7F7',
-                border: '1.5px solid #EAC8C8',
-                color: '#A83B3B',
-                borderRadius: 'var(--radius-sm)',
-                padding: '0.85rem 1.25rem',
-                marginBottom: '1.25rem',
-                fontSize: '0.9rem',
-                fontWeight: 500
-              }}>
-                <AlertCircle size={18} />
-                <span>{errors.general || 'Required form field missing: Please specify the pickup location.'}</span>
-              </div>
-            )}
-
-            {/* 1. Upload Photo */}
-            <div className="form-group">
-              <label className="form-label">
-                <Camera size={16} className="text-sage-accent" />
-                <span>Upload Waste Photo</span>
-                <span className="form-label-required">*</span>
-              </label>
-
-              {!photo ? (
-                <div 
-                  className={`report-upload-zone ${dragActive ? 'drag-active' : ''} ${errors.photo ? 'input-error' : ''}`}
-                  onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
-                  onDragLeave={(e) => { e.preventDefault(); setDragActive(false); }}
-                  onDrop={handleDrop}
-                  onClick={() => fileInputRef.current && fileInputRef.current.click()}
-                >
-                  <input 
-                    type="file" 
-                    ref={fileInputRef} 
-                    style={{ display: 'none' }} 
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={(e) => e.target.files && handlePhotoUpload(e.target.files[0])}
-                  />
-
-                  <div className="upload-icon-wrapper" style={{ width: 50, height: 50, marginBottom: '0.85rem' }}>
-                    <UploadCloud size={24} strokeWidth={2} />
-                  </div>
-
-                  <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
-                    Upload Waste Photo
-                  </div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>
-                    Drag and drop or click to browse (JPG, PNG, WEBP)
-                  </div>
-
-                  <button 
-                    type="button" 
-                    className="btn btn-secondary"
-                    style={{ padding: '0.5rem 1.1rem', fontSize: '0.85rem' }}
-                    onClick={(e) => { e.stopPropagation(); fileInputRef.current && fileInputRef.current.click(); }}
-                  >
-                    Select File
-                  </button>
-
-                  <div style={{ marginTop: '1.25rem', paddingTop: '0.85rem', borderTop: '1px solid var(--border-subtle)', width: '100%' }} onClick={(e) => e.stopPropagation()}>
-                    <button 
-                      type="button" 
-                      className="sample-pill-btn"
-                      onClick={handleSamplePhoto}
-                    >
-                      <Sparkles size={13} className="text-sage-accent" />
-                      <span>Use Demo Street Waste Photo</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="report-upload-preview">
-                  <img src={photo} alt="Uploaded waste issue" />
-                  <button 
-                    type="button" 
-                    className="preview-remove-overlay"
-                    onClick={() => { setPhoto(null); setPhotoName(''); }}
-                  >
-                    <Trash2 size={13} />
-                    <span>Remove Photo</span>
-                  </button>
-                </div>
-              )}
-
-              {errors.photo && <span className="form-error-text">{errors.photo}</span>}
-            </div>
-
-            {/* 2 & 3. Grouped Details: Waste Type & Location */}
-            <div className="form-row">
-              <div className="form-group">
-                <label className="form-label" htmlFor="waste-type-select">
-                  <span>Waste Type</span>
-                </label>
-                <select 
-                  id="waste-type-select"
-                  className="form-select"
-                  value={wasteType}
-                  onChange={(e) => setWasteType(e.target.value)}
-                >
-                  {wasteTypes.map((type) => (
-                    <option key={type} value={type}>{type}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="form-group">
-                <label className="form-label" htmlFor="location-input">
-                  <span>Location</span>
-                  <span className="form-label-required">*</span>
-                </label>
-                <div className="location-input-group">
-                  <span className="location-input-icon">
-                    <MapPin size={18} />
-                  </span>
-                  <input 
-                    id="location-input"
-                    type="text" 
-                    className={`form-input form-input-with-icon ${errors.location ? 'input-error' : ''}`}
-                    placeholder="Enter waste location"
-                    value={location}
-                    onChange={(e) => {
-                      setLocation(e.target.value);
-                      if (errors.location) setErrors((prev) => ({ ...prev, location: null }));
-                    }}
-                  />
-                </div>
-                {errors.location && <span className="form-error-text">{errors.location}</span>}
-              </div>
-            </div>
-
-            {/* 4. Description */}
-            <div className="form-group">
-              <label className="form-label" htmlFor="description-input">
-                <span>Description</span>
-              </label>
-              <textarea 
-                id="description-input"
-                className="form-textarea"
-                placeholder="Describe the waste or issue..."
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </div>
-
-            {/* 5. Severity */}
-            <div className="form-group">
-              <label className="form-label">
-                <span>Severity</span>
-              </label>
-              <div className="severity-selector">
-                {severityLevels.map((lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    className={`severity-btn ${severity === lvl ? 'active' : ''}`}
-                    onClick={() => setSeverity(lvl)}
-                  >
-                    <span>{lvl}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* 6. Submit Button */}
-            <button 
-              type="submit" 
-              className="btn btn-primary"
-              style={{ width: '100%', padding: '0.95rem', fontSize: '1rem', marginTop: '0.5rem' }}
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? (
-                <>
-                  <div className="spinner-sage" style={{ width: 18, height: 18, borderWidth: 2 }} />
-                  <span>Submitting Report...</span>
-                </>
-              ) : (
-                <>
-                  <span>Submit Report</span>
-                  <ArrowRight size={18} />
-                </>
-              )}
-            </button>
-          </form>
-        ) : (
-          /* State B: Success State */
-          <div className="report-success-card">
-            <div className="success-icon-large">
-              <CheckCircle2 size={40} strokeWidth={2.2} />
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-              <h2 style={{ fontSize: '1.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                Report Submitted Successfully
-              </h2>
-              <p className="subheading" style={{ fontSize: '1.05rem', maxWidth: '480px' }}>
-                Your report has been recorded and will be reviewed.
-              </p>
-            </div>
-
-            <div className="report-id-badge">
-              <FileText size={18} className="text-sage-accent" />
-              <span>Report ID: {reportId}</span>
-            </div>
-
-            {/* Report Summary Pill Details */}
-            <div style={{ 
-              display: 'flex', 
-              flexWrap: 'wrap', 
-              gap: '0.75rem', 
-              justifyContent: 'center', 
-              background: 'var(--bg-main)', 
-              padding: '1rem 1.5rem', 
-              borderRadius: 'var(--radius-md)', 
-              border: '1px solid var(--border-color)',
-              fontSize: '0.85rem',
-              color: 'var(--text-secondary)'
-            }}>
-              <div><strong>Type:</strong> {wasteType}</div>
-              <div>•</div>
-              <div><strong>Severity:</strong> {severity}</div>
-              <div>•</div>
-              <div><strong>Location:</strong> {location || 'Oak St & Maple Ave'}</div>
-            </div>
-
-            <div className="success-actions">
-              <button 
-                type="button" 
-                className="btn btn-primary"
-                onClick={() => onViewMyReports(reportId)}
-              >
-                <span>View My Reports</span>
-                <ArrowRight size={16} />
-              </button>
-
-              <button 
-                type="button" 
-                className="btn btn-secondary"
-                onClick={handleResetForm}
-              >
-                <RotateCcw size={16} />
-                <span>Submit Another Report</span>
-              </button>
-            </div>
+        {wasteReportId && (
+          <div className="ui-alert ui-alert-success" style={{ marginBottom: '1.25rem' }}>
+            <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+            <span>
+              Linked to AI Scan Report <strong>#{wasteReportId}</strong> ({wasteType}). Waste category will match your verified scan.
+            </span>
           </div>
         )}
+
+        {errorMessage && (
+          <div className="ui-alert ui-alert-error" style={{ marginBottom: '1.25rem' }} role="alert">
+            <AlertCircle size={18} style={{ flexShrink: 0 }} />
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
+        <div className="scanner-grid">
+          <GlassPanel className="card-pad">
+            <form onSubmit={handleSubmit} style={{ display: 'grid', gap: '1.05rem' }} noValidate>
+              <Select
+                label="Waste Category"
+                required
+                value={wasteType}
+                disabled={Boolean(wasteReportId)}
+                onChange={(e) => setWasteType(e.target.value)}
+                options={[
+                  'Plastic',
+                  'Organic',
+                  'Paper',
+                  'Glass',
+                  'Metal',
+                  'E-Waste',
+                  'Hazardous',
+                  'Other',
+                ]}
+              />
+
+              <Select
+                label="Estimated Quantity / Priority"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                options={[
+                  'Low (1 small bag / single item)',
+                  'Medium (1–2 bags)',
+                  'High (3+ bags / bulky pile)',
+                ]}
+              />
+
+              <Input
+                label="Pickup Address or Landmark"
+                required
+                icon={MapPin}
+                placeholder="e.g., 12th Main Indiranagar, near Metro Pillar 45"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+              />
+
+              <Textarea
+                label="Additional Pickup Notes"
+                rows={3}
+                placeholder="Gate code, timing preference, or safety handling notes..."
+                value={additionalNotes}
+                onChange={(e) => setAdditionalNotes(e.target.value)}
+              />
+
+              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', paddingTop: '0.25rem' }}>
+                <Button type="submit" variant="coral" size="lg" loading={isSubmitting}>
+                  <span>Submit Collection Request</span>
+                  <ArrowRight size={17} />
+                </Button>
+                <Button type="button" variant="secondary" size="lg" onClick={handleReset}>
+                  <span>Clear</span>
+                </Button>
+              </div>
+            </form>
+          </GlassPanel>
+
+          <GlassPanel className="card-pad" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <div>
+                <h2 style={{ fontSize: '1.05rem', fontWeight: 700 }}>Optional Map Pin</h2>
+                <p className="text-muted" style={{ fontSize: '0.84rem' }}>
+                  Click on the map or use GPS so dispatchers see the exact pickup pin.
+                </p>
+              </div>
+              <Button type="button" variant="secondary" size="sm" onClick={handleUseMyLocation}>
+                <Navigation size={14} />
+                <span>Use my location</span>
+              </Button>
+            </div>
+
+            <div
+              ref={mapContainerRef}
+              style={{
+                width: '100%',
+                height: 310,
+                borderRadius: 'var(--radius-md)',
+                border: 'var(--glass-border-strong)',
+                zIndex: 1,
+              }}
+              aria-label="Interactive pickup location map"
+            />
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.82rem' }}>
+              <span className="text-muted">
+                {geoStatus || 'No coordinates pinned yet (optional).'}
+              </span>
+              {coords.lat !== null && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCoords({ lat: null, lng: null });
+                    setGeoStatus('Pin cleared.');
+                  }}
+                  style={{ color: 'var(--coral-600)', fontWeight: 600 }}
+                >
+                  Clear pin
+                </button>
+              )}
+            </div>
+          </GlassPanel>
+        </div>
       </div>
     </section>
   );

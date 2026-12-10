@@ -21,6 +21,8 @@ class CollectionRequestBase(BaseModel):
         example="123 Eco Street, Indiranagar, near Metro Pillar 45",
         description="Pickup location, street address, or landmark",
     )
+    lat: Optional[float] = Field(None, ge=-90.0, le=90.0, description="Latitude coordinate")
+    lng: Optional[float] = Field(None, ge=-180.0, le=180.0, description="Longitude coordinate")
     additional_notes: Optional[str] = Field(
         None,
         max_length=1000,
@@ -67,6 +69,8 @@ class CollectionRequestUpdate(BaseModel):
     scheduled_date: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     additional_notes: Optional[str] = None
+    rejection_reason: Optional[str] = None
+    admin_notes: Optional[str] = None
 
 
 class CollectionRequestResponse(BaseModel):
@@ -76,7 +80,12 @@ class CollectionRequestResponse(BaseModel):
     waste_type: str
     quantity: Optional[str] = None
     location: str
+    lat: Optional[float] = None
+    lng: Optional[float] = None
     additional_notes: Optional[str] = None
+    rejection_reason: Optional[str] = None
+    assigned_to: Optional[int] = None
+    admin_notes: Optional[str] = None
     status: str
     requested_at: datetime
     scheduled_date: Optional[datetime] = None
@@ -94,7 +103,12 @@ class AdminCollectionRequestResponse(BaseModel):
     waste_type: str
     quantity: Optional[str] = None
     location: str
+    lat: Optional[float] = None
+    lng: Optional[float] = None
     additional_notes: Optional[str] = None
+    rejection_reason: Optional[str] = None
+    assigned_to: Optional[int] = None
+    admin_notes: Optional[str] = None
     status: str
     requested_at: datetime
     scheduled_date: Optional[datetime] = None
@@ -107,18 +121,16 @@ class AdminCollectionRequestResponse(BaseModel):
 class ScheduleRequestPayload(BaseModel):
     scheduled_date: datetime = Field(
         ...,
-        example="2026-10-10T15:00:00",
+        example="2026-12-20T15:00:00",
         description="Date and time when collection is scheduled to occur",
     )
 
     @field_validator("scheduled_date")
     @classmethod
     def validate_scheduled_date(cls, v: datetime) -> datetime:
-        # Normalize to UTC comparison if tz-aware
+        from datetime import timedelta
         now = datetime.now(timezone.utc)
         target = v if v.tzinfo else v.replace(tzinfo=timezone.utc)
-        # Allow at most 10 minutes past to tolerate small network/clock deviations
-        from datetime import timedelta
         if target < (now - timedelta(minutes=10)):
             raise ValueError("Scheduled pickup date cannot be in the past.")
         return v
@@ -127,6 +139,7 @@ class ScheduleRequestPayload(BaseModel):
 class RejectRequestPayload(BaseModel):
     reason: Optional[str] = Field(
         None,
+        max_length=1000,
         example="Pickup location outside current municipal operational jurisdiction.",
         description="Optional reason explaining the rejection to the user",
     )
