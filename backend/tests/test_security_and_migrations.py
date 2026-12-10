@@ -84,6 +84,9 @@ def test_security_headers_and_health_endpoint(client: TestClient):
     body = res.json()
     assert "model_loaded" in body
     assert "model_version" in body
+    assert "provider" in body
+    assert "provider_available" in body
+    assert "configured_model" in body
     assert "taxonomy_classes" in body
     assert body["kb_items"] >= 300
     assert res.headers.get("x-content-type-options") == "nosniff"

@@ -53,10 +53,16 @@ def setup_test_environment():
     original_upload_dir = settings.UPLOAD_DIR
     settings.UPLOAD_DIR = TEST_UPLOAD_DIR.name
 
+    # Keep general API fixture tests offline and deterministic using ONNX test provider;
+    # test_gemini_classifier.py exercises GeminiVisionClassifier and 503 unavailability directly.
+    from app.services.waste_classifier import reload_waste_classifier
+    reload_waste_classifier(provider_override="onnx")
+
     Base.metadata.create_all(bind=test_engine)
 
     yield
 
+    reload_waste_classifier(provider_override="onnx")
     Base.metadata.drop_all(bind=test_engine)
     test_engine.dispose()
     if TEST_DB_FILE.exists():

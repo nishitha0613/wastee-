@@ -124,7 +124,13 @@ export default function AdminReports({ onToast }) {
                   {rep.fine_class.replaceAll('_', ' ')}
                 </div>
               )}
-              <ConfidenceMeter confidence={rep.confidence ?? 0} isLowConfidence={rep.is_low_confidence} />
+              {rep.confidence != null ? (
+                <ConfidenceMeter confidence={rep.confidence} isLowConfidence={rep.is_low_confidence} />
+              ) : (
+                <div style={{ fontSize: '0.8rem', fontWeight: 600 }} className="text-muted">
+                  Status: {rep.is_low_confidence ? 'Confirmation Required' : 'Gemini Taxonomy Verified'}
+                </div>
+              )}
               <div className="text-muted" style={{ fontSize: '0.78rem' }}>
                 {rep.user?.email || `User #${rep.user_id}`} · {formatDateTime(rep.created_at)}
               </div>

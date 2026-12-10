@@ -57,23 +57,27 @@ function extractGuidanceFields(res) {
     `Follow local BBMP sorting guidelines for ${wasteType}.`;
 
   const dos =
-    guidance?.do ||
-    guidance?.action_steps ||
-    kbMatch?.do ||
-    ['Segregate cleanly at source before disposal.'];
+    kbMatch?.do_steps?.length
+      ? kbMatch.do_steps
+      : guidance?.do ||
+        guidance?.action_steps ||
+        kbMatch?.do ||
+        ['Segregate cleanly at source before disposal.'];
 
   const donts =
-    guidance?.dont ||
-    guidance?.precautions ||
-    kbMatch?.dont ||
-    [];
+    kbMatch?.dont_steps?.length
+      ? kbMatch.dont_steps
+      : guidance?.dont ||
+        guidance?.precautions ||
+        kbMatch?.dont ||
+        [];
 
   const recyclingMethods =
     guidance?.recycling_methods || kbMatch?.recycling_methods || [];
 
   const environmentalImpact =
-    guidance?.environmental_impact ||
     kbMatch?.environmental_impact ||
+    guidance?.environmental_impact ||
     `Properly routing ${String(wasteType).toLowerCase()} waste prevents landfill contamination and improves recovery rates.`;
 
   const indiaNotes =
@@ -94,7 +98,16 @@ function extractGuidanceFields(res) {
     fineClass,
     category,
     indiaBin,
-    confidence: typeof res?.confidence === 'number' ? res.confidence : 0,
+    confidence: typeof res?.confidence === 'number' ? res.confidence : null,
+    provider: res?.provider || (typeof res?.confidence === 'number' ? 'onnx' : 'gemini'),
+    decisionStatus: res?.decision_status || (res?.is_low_confidence ? 'confirm_required' : 'verified'),
+    confidenceLabel: res?.confidence_label || null,
+    objectName: res?.object_name || fineClass || wasteType,
+    material: res?.material || null,
+    visibleCondition: res?.visible_condition || null,
+    multipleObjects: Boolean(res?.multiple_objects),
+    detectedObjects: Array.isArray(res?.detected_objects) ? res.detected_objects : [],
+    reasoning: res?.reasoning || null,
     isLowConfidence: Boolean(res?.is_low_confidence),
     message: res?.message || null,
     modelUsed: res?.model_used || null,
@@ -301,9 +314,8 @@ export default function WasteScanner({ onNavigateToReport }) {
     setFeedbackSubmitting(true);
     try {
       await wasteApi.submitFeedback(scanResult.id, {
-        corrected_class: altLabel,
-        corrected_waste_type: altLabel,
-        notes: 'Confirmed from top-3 low-confidence alternatives.',
+        corrected_fine_class: altLabel,
+        notes: 'Confirmed from candidate selection.',
       });
       setFeedbackNotice({
         type: 'success',
@@ -323,11 +335,9 @@ export default function WasteScanner({ onNavigateToReport }) {
     e.preventDefault();
     if (!scanResult?.id || !correctedClass) return;
     setFeedbackSubmitting(true);
-    const chosen = taxonomyOptions.find((o) => o.value === correctedClass);
     try {
       await wasteApi.submitFeedback(scanResult.id, {
-        corrected_class: correctedClass,
-        corrected_waste_type: chosen?.wasteType || correctedClass,
+        corrected_fine_class: correctedClass,
         notes: feedbackNotes.trim() || undefined,
       });
       setFeedbackNotice({
@@ -356,13 +366,16 @@ export default function WasteScanner({ onNavigateToReport }) {
 
   const handleForwardToReport = () => {
     if (!onNavigateToReport || !scanResult) return;
+    const summaryPart = scanResult.confidence != null
+      ? `${scanResult.objectName || scanResult.fineClass || scanResult.wasteType} (${Math.round(scanResult.confidence * 100)}%)`
+      : `${scanResult.objectName || scanResult.fineClass || scanResult.wasteType}`;
     onNavigateToReport({
       wasteReportId: scanResult.id,
       photo: getImageUrl(scanResult.imagePath) || selectedImage,
       photoName: imageName || 'scanned-waste.jpg',
       wasteType: scanResult.wasteType,
       guidance: scanResult.guidance,
-      description: `AI Scan #${scanResult.id}: ${scanResult.fineClass || scanResult.wasteType} (${Math.round(scanResult.confidence * 100)}% confidence). Stream: ${scanResult.indiaBin}.`,
+      description: `AI Scan #${scanResult.id}: ${summaryPart}. Stream: ${scanResult.indiaBin}.`,
     });
   };
 
@@ -487,9 +500,21 @@ export default function WasteScanner({ onNavigateToReport }) {
         </GlassPanel>
 
         {errorMessage && (
-          <div className="ui-alert ui-alert-error" style={{ marginBottom: '1.25rem' }} role="alert">
-            <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-            <span>{errorMessage}</span>
+          <div
+            className="ui-alert ui-alert-error"
+            style={{ marginBottom: '1.25rem', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}
+            role="alert"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+              <AlertCircle size={18} style={{ flexShrink: 0 }} />
+              <span>{errorMessage}</span>
+            </div>
+            {(selectedFile || selectedImage) && !isAnalyzing && (
+              <Button variant="secondary" size="sm" onClick={handleAnalyze}>
+                <RefreshCw size={14} />
+                <span>Retry Scan</span>
+              </Button>
+            )}
           </div>
         )}
 
@@ -653,7 +678,7 @@ export default function WasteScanner({ onNavigateToReport }) {
             </div>
             <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Eco-Bot is inspecting your item...</h2>
             <p className="text-muted" style={{ marginTop: '0.45rem', fontSize: '0.92rem' }}>
-              Running calibrated ONNX vision inference, checking hazard flags, and matching BBMP rules.
+              Identifying object &amp; material via Gemini Vision, checking hazard safety, and matching EcoCycle BBMP rules.
             </p>
           </GlassPanel>
         )}
@@ -677,36 +702,42 @@ export default function WasteScanner({ onNavigateToReport }) {
               </div>
             )}
 
-            {/* Low-Confidence Advisory & Confirm-from-Top-3 */}
+            {/* Multiple Objects or Ambiguous Confirmation Banner */}
             {scanResult.isLowConfidence && (
               <div className="ui-alert ui-alert-warning" role="status">
                 <AlertTriangle size={20} style={{ flexShrink: 0, marginTop: 2 }} />
                 <div style={{ flex: 1 }}>
                   <strong style={{ display: 'block', marginBottom: '0.25rem' }}>
-                    Low Confidence — Please confirm which item best matches
+                    {scanResult.multipleObjects
+                      ? 'Multiple Objects Detected — Select Item to Classify'
+                      : 'Confirmation Required'}
                   </strong>
                   <span>
-                    {scanResult.message ||
-                      'Our classifier is uncertain. Select the closest match from the top predictions below or submit a correction.'}
+                    {scanResult.multipleObjects && scanResult.detectedObjects.length > 0
+                      ? `${scanResult.message || 'Multiple objects appeared in the photo.'} Detected: ${scanResult.detectedObjects.join(', ')}.`
+                      : "We're not completely sure what this item is. Please select the correct item below."}
                   </span>
-                  {scanResult.top3.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.75rem' }}>
-                      {scanResult.top3.map((pred, i) => {
-                        const label = pred.fine_class || pred.class || pred.label || pred.waste_type || `Option ${i + 1}`;
-                        return (
-                          <Button
-                            key={`${label}-${i}`}
-                            variant="secondary"
-                            size="sm"
-                            disabled={feedbackSubmitting}
-                            onClick={() => handleConfirmAlternative(label)}
-                          >
-                            Confirm: {label}
-                          </Button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.75rem' }}>
+                    {scanResult.top3.map((pred, i) => {
+                      const label = pred.fine_class || pred.class || pred.label || pred.waste_type || `Option ${i + 1}`;
+                      const title = pred.display_name || label;
+                      return (
+                        <Button
+                          key={`${label}-${i}`}
+                          variant="secondary"
+                          size="sm"
+                          disabled={feedbackSubmitting}
+                          onClick={() => handleConfirmAlternative(label)}
+                        >
+                          Confirm: {title}
+                        </Button>
+                      );
+                    })}
+                    <Button variant="coral" size="sm" onClick={() => openCorrectionModal()}>
+                      <Flag size={14} />
+                      <span>Select from Taxonomy</span>
+                    </Button>
+                  </div>
                 </div>
               </div>
             )}
@@ -738,7 +769,7 @@ export default function WasteScanner({ onNavigateToReport }) {
                 {scanResult.top3.length > 0 && (
                   <Card>
                     <h3 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: '0.85rem' }}>
-                      Top-3 Calibrated Predictions
+                      {scanResult.provider === 'onnx' ? 'Top-3 Calibrated Predictions' : 'Taxonomy Match Details'}
                     </h3>
                     <div className="top3-list">
                       {scanResult.top3.map((pred, idx) => {
@@ -789,13 +820,20 @@ export default function WasteScanner({ onNavigateToReport }) {
                           {scanResult.category}
                         </span>
                         <h2 style={{ fontSize: '1.5rem', fontWeight: 800 }}>
-                          {scanResult.fineClass || scanResult.wasteType}
+                          {scanResult.objectName || scanResult.fineClass || scanResult.wasteType}
                         </h2>
-                        {scanResult.fineClass && scanResult.fineClass !== scanResult.wasteType && (
-                          <span className="text-muted" style={{ fontSize: '0.85rem' }}>
-                            Top-level category: <strong>{scanResult.wasteType}</strong>
-                          </span>
-                        )}
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.25rem', fontSize: '0.84rem' }} className="text-muted">
+                          <span>Category: <strong>{scanResult.wasteType}</strong></span>
+                          {scanResult.fineClass && (
+                            <span>· Class: <code>{scanResult.fineClass}</code></span>
+                          )}
+                          {scanResult.material && (
+                            <span>· Material: <strong>{scanResult.material}</strong></span>
+                          )}
+                          {scanResult.visibleCondition && (
+                            <span>· Condition: {scanResult.visibleCondition}</span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -804,7 +842,35 @@ export default function WasteScanner({ onNavigateToReport }) {
                     </Badge>
                   </div>
 
-                  <ConfidenceMeter confidence={scanResult.confidence} label="Calibrated Model Confidence" />
+                  {scanResult.confidence != null ? (
+                    <ConfidenceMeter confidence={scanResult.confidence} label="Calibrated Model Confidence" />
+                  ) : (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '0.5rem',
+                        padding: '0.75rem 1rem',
+                        borderRadius: 'var(--radius-md)',
+                        background: scanResult.isLowConfidence ? 'rgba(245, 158, 11, 0.1)' : 'rgba(46, 133, 94, 0.08)',
+                        border: `1px solid ${scanResult.isLowConfidence ? 'rgba(245, 158, 11, 0.28)' : 'rgba(46, 133, 94, 0.24)'}`,
+                      }}
+                    >
+                      <span style={{ fontWeight: 700, fontSize: '0.86rem' }}>
+                        {scanResult.confidenceLabel || (scanResult.isLowConfidence ? 'Confirmation Required' : 'Verified via Gemini Vision + EcoCycle Taxonomy')}
+                      </span>
+                      <Badge tone={scanResult.isLowConfidence ? 'amber' : 'eco'} dot={false}>
+                        {scanResult.isLowConfidence ? 'Confirm Item' : 'Taxonomy Verified'}
+                      </Badge>
+                      {scanResult.reasoning && (
+                        <p className="text-muted" style={{ flexBasis: '100%', fontSize: '0.82rem', margin: 0 }}>
+                          Observation: {scanResult.reasoning}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   <div
                     style={{

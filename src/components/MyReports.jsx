@@ -262,7 +262,11 @@ export default function MyReports({ onNavigate }) {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
                   <Badge tone={rep.is_low_confidence ? 'amber' : 'eco'}>{rep.waste_type || 'Other'}</Badge>
                   <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-                    {formatPercent(rep.confidence)}
+                    {rep.confidence != null
+                      ? formatPercent(rep.confidence)
+                      : rep.is_low_confidence
+                      ? 'Confirm'
+                      : 'Verified'}
                   </span>
                 </div>
                 {rep.india_bin && (
