@@ -304,12 +304,14 @@ def test_gemini_end_to_end_kb_health_and_feedback(client: TestClient, normal_use
 
 def test_live_gemini_smoke_when_api_key_configured():
     """Runs against the real Gemini Vision API ONLY when GEMINI_API_KEY is configured cleanly."""
-    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
-    if not key or "<set_" in key.lower() or "your_api_key" in key.lower():
-        pytest.skip("GEMINI_API_KEY not set in environment; skipping live Gemini API smoke test.")
+    from app.config import get_settings
+    key = (os.environ.get("GEMINI_API_KEY") or get_settings().GEMINI_API_KEY or "").strip()
+    if not key or any(m in key.lower() for m in ("<set_", "your_api_key", "placeholder", "replace_with", "changeme")):
+        pytest.skip("GEMINI_API_KEY not configured cleanly; skipping live Gemini API smoke test.")
 
     bottle_path = Path(__file__).parent / "fixtures" / "images" / "test_plastic_bottle.jpg"
-    clf = GeminiVisionClassifier(api_key=key, model=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"))
+    model = get_settings().GEMINI_MODEL or "gemini-2.5-flash"
+    clf = GeminiVisionClassifier(api_key=key, model=model)
     res = clf.classify(bottle_path, original_filename="test_plastic_bottle.jpg")
     assert res["waste_type"] == "Plastic"
     assert res["fine_class"] == "plastic_bottle_pet"

@@ -353,15 +353,21 @@ class GeminiVisionClassifier(BaseWasteClassifier):
             )
         except APIError as exc:
             code = getattr(exc, "code", None)
+            err_lower = str(exc).lower()
             logger.error("Gemini API error (code=%s): %s", code, type(exc).__name__)
             if code == 429:
                 raise ClassifierUnavailableError(
                     "Gemini Vision API rate limit exceeded. Please wait a moment and try again.",
                     reason="rate_limit",
                 ) from exc
+            if code == 403 and ("billing" in err_lower or "free tier" in err_lower or "permission_denied" in err_lower):
+                raise ClassifierUnavailableError(
+                    "Gemini Vision API is unavailable for this project (free tier disabled or billing required in Google AI Studio).",
+                    reason="billing_or_project_unavailable",
+                ) from exc
             if code in (401, 403):
                 raise ClassifierUnavailableError(
-                    "Gemini Vision API authentication failed. Please contact the administrator.",
+                    "Gemini Vision API authentication failed. Verify GEMINI_API_KEY in backend/.env.",
                     reason="auth_error",
                 ) from exc
             raise ClassifierUnavailableError(
