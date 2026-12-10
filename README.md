@@ -1,21 +1,21 @@
 # Smart AI Assistant for Waste Disposal Guidance (EcoCycle)
 
-A full-stack web application helping citizens and municipal authorities identify, segregate, report, and manage solid waste responsibly using **Google Gemini Vision API** (`google-genai`) paired with EcoCycle's canonical taxonomy, a 333-item India BBMP-aligned disposal knowledge base, and an administrative dispatch & analytics suite.
+A full-stack web application helping citizens and municipal authorities identify, segregate, report, and manage solid waste responsibly using **MobileCLIP2-S0 (Local Offline ONNX)** paired with EcoCycle's canonical taxonomy, a 333-item India BBMP-aligned disposal knowledge base, and an administrative dispatch & analytics suite.
 
 ---
 
 ## 1. Project Overview
 
 **EcoCycle** bridges citizens and municipal sanitation operations:
-- **Citizens** upload or snap photos of waste items. **Gemini Vision** identifies the physical object, material, visible condition, multi-object scenes, and hazard cues using structured JSON output. EcoCycle's backend then deterministically maps the object through [`taxonomy.json`](backend/app/models_ml/taxonomy.json) into fine-grained classes and top-level streams (`Organic`, `Plastic`, `Paper`, `Glass`, `Metal`, `E-Waste`, `Hazardous`, `Other`) with India BBMP bin placement (`Wet`, `Dry Recyclable`, `Sanitary`, `E-Waste`, `Hazardous`, `Reject-to-Landfill`), enriches guidance from a **333-item** disposal knowledge base (also searchable by name without a photo), lets citizens flag misclassifications, and supports GPS-pinned pickup requests.
+- **Citizens** upload or snap photos of waste items. **MobileCLIP2-S0 (Local ONNX)** identifies objects 100% offline using a Vision ONNX encoder and precomputed 41-class text embeddings (requiring only `onnxruntime`, `numpy`, and `Pillow` — zero API keys, zero PyTorch at runtime). EcoCycle's backend deterministically maps the result through [`taxonomy.json`](backend/app/models_ml/taxonomy.json) into fine-grained classes and top-level streams (`Organic`, `Plastic`, `Paper`, `Glass`, `Metal`, `E-Waste`, `Hazardous`, `Other`) with India BBMP bin placement (`Wet`, `Dry Recyclable`, `Sanitary`, `E-Waste`, `Hazardous`, `Reject-to-Landfill`), enriches guidance from a **333-item** disposal knowledge base (also searchable by name without a photo), lets citizens flag misclassifications, and supports GPS-pinned pickup requests.
 - **Municipal Administrators** sign in at `#admin-login` to access a dedicated Operations Suite: Overview KPIs & charts, Collection Requests dispatch queue with strict state transitions + CSV export, Waste Reports audit, real OpenStreetMap Geospatial Map (Leaflet), Waste & Feedback Analytics, User Role/Activation governance, Feedback review & export, and an immutable Audit Log.
 
 ---
 
 ## 2. Features
 
-- **Gemini Vision API (`google-genai`) Primary Engine**: Uses structured visual object identification (`gemini-2.5-flash` configurable via `GEMINI_MODEL`) without trusting arbitrary model-reported confidence percentages. Ambiguous, multi-object, or unknown objects fall back safely to `Other` (`Confirmation Required`) and never default to `Organic`. If Gemini is unavailable or rate-limited, `/api/waste/identify` returns HTTP `503` so the UI offers retry without silently falling back to less accurate legacy inference.
-- **Pluggable Provider Architecture**: Supports `AI_PROVIDER=gemini` (primary), `onnx` (legacy `MobileNetV3-Large` ONNX engine retained for offline testing & benchmarking), and `development`.
+- **Local Offline MobileCLIP2-S0 Primary Engine (`AI_PROVIDER="clip"`)**: Zero-shot Vision ONNX encoder (`clip_vision_s0.onnx`, `43.72 MB`, `~22.7 ms` CPU latency, `~168.6 MB` ORT peak RSS) + precomputed `[41, 512]` text embeddings (`clip_text_embeddings.npy`). Ambiguous, blank, or multi-object scenes route safely to `Other` (`Confirmation Required`) and never default to `Organic`, while hazardous and e-waste candidates surface safety alerts. Works 100% offline with zero API keys or billing.
+- **Pluggable Provider Architecture**: Supports `AI_PROVIDER=clip` (primary offline), `gemini` (optional Google Gemini Vision API), `onnx` (legacy `MobileNetV3-Large` ONNX engine retained for comparison), and `development`.
 - **India BBMP-Aligned Taxonomy & Knowledge Base**: Canonical [`taxonomy.json`](backend/app/models_ml/taxonomy.json) and 333-item [`item_knowledge_base.json`](backend/app/data/item_knowledge_base.json) powering `GET /api/waste/search?q=`.
 - **Human-in-the-Loop Feedback**: Citizens submit corrections via `POST /api/waste/reports/{id}/feedback`; admins approve/reject and export training folders via [`backend/ml/export_feedback.py`](backend/ml/export_feedback.py).
 - **Real-Time Request Lifecycle**: `Submitted` -> `Accepted` -> `Scheduled` -> `Collected` -> `Completed` (or `Rejected` with required reason).
@@ -36,12 +36,12 @@ A full-stack web application helping citizens and municipal authorities identify
 │   └── services/api.js           # Centralized API client
 ├── backend/                      # FastAPI + SQLAlchemy + Alembic Backend
 │   ├── app/
-│   │   ├── models_ml/            # taxonomy.json, waste_classifier.onnx, model_card.json
+│   │   ├── models_ml/            # taxonomy.json, clip_vision_s0.onnx, clip_text_embeddings.npy, waste_classifier.onnx
 │   │   ├── data/                 # item_knowledge_base.json (333 items)
 │   │   ├── models/               # User, WasteReport, CollectionRequest, ClassificationFeedback, AdminAuditLog, ItemKnowledgeBase
 │   │   ├── routers/              # health, auth, waste, collection, admin_collection, admin
-│   │   └── services/             # gemini_classifier, waste_classifier (ONNX/provider registry), knowledge_base, guidance, storage
-│   ├── ml/                       # prepare_data.py, train.py, train_colab.ipynb, export_feedback.py, EVAL.md
+│   │   └── services/             # clip_classifier, gemini_classifier, waste_classifier (provider registry), knowledge_base, guidance, storage
+│   ├── ml/                       # export_mobileclip_s0.py, clip_prompts.json, benchmark_clip_candidates.py, prepare_data.py, train.py
 │   ├── alembic/                  # SQLite + PostgreSQL schema & data migrations
 │   └── tests/                    # Automated Pytest suite (isolated SQLite test DB)
 ├── .github/workflows/ci.yml      # GitHub Actions (Alembic + Pytest + ESLint + Vite Build)
@@ -63,7 +63,7 @@ pip install -r requirements.txt
 cp .env.example .env
 # Edit backend/.env to set:
 #   JWT_SECRET_KEY, ADMIN_EMAIL, ADMIN_PASSWORD
-#   AI_PROVIDER="gemini", GEMINI_API_KEY, GEMINI_MODEL="gemini-2.5-flash"
+#   AI_PROVIDER="clip" (runs 100% offline with MobileCLIP2-S0; no API keys needed)
 
 alembic upgrade head
 python -m app.seed_admin
@@ -92,10 +92,11 @@ Configure in `backend/.env` (never commit real secrets or passwords):
 | `JWT_SECRET_KEY` | 32+ char cryptographic secret (`openssl rand -hex 32`) |
 | `ADMIN_EMAIL` | Admin email used by `python -m app.seed_admin` |
 | `ADMIN_PASSWORD` | Strong password (>= 10 chars, mixed case, digit, symbol) for `seed_admin` |
-| `AI_PROVIDER` | `gemini` (primary), `onnx` (local comparison), or `development` |
-| `GEMINI_API_KEY` | Google AI Studio API key (`https://aistudio.google.com/apikey`) — backend only, NEVER expose in Vite/React |
-| `GEMINI_MODEL` | Supported Gemini vision model (`gemini-2.5-flash`) |
-| `GEMINI_TIMEOUT_SECONDS` | Request timeout for Gemini Vision calls (`25.0`) |
+| `AI_PROVIDER` | `clip` (default offline MobileCLIP2-S0), `gemini` (cloud), `onnx` (legacy), or `development` |
+| `CLIP_CONFIDENCE_THRESHOLD` | Minimum softmax confidence for MobileCLIP2-S0 before routing to `Other` (`0.42`) |
+| `GEMINI_API_KEY` | Optional: Google AI Studio key only required when `AI_PROVIDER="gemini"` |
+| `GEMINI_MODEL` | Optional: Gemini vision model (`gemini-2.5-flash`) |
+| `GEMINI_TIMEOUT_SECONDS` | Optional: Request timeout for Gemini Vision calls (`25.0`) |
 | `AI_MODEL_PATH` | Path to comparison ONNX model (`app/models_ml/waste_classifier.onnx`) |
 | `AI_CONFIDENCE_THRESHOLD` | Minimum calibrated probability for ONNX provider before routing to `Other` (`0.60`) |
 | `ENABLE_CLIP_VERIFIER` | Optional zero-shot verifier (`false` by default) |
@@ -109,9 +110,15 @@ Configure in `backend/.env` (never commit real secrets or passwords):
 
 ## 6. AI Provider, Taxonomy & Comparison
 
-By default, EcoCycle boots with `AI_PROVIDER=gemini` (`GET /api/health` exposes `provider`, `provider_available`, `configured_model`, and `model_loaded` without leaking secrets). If `GEMINI_API_KEY` is missing or the API is rate-limited/timed out, uploads return HTTP `503` with a retry prompt rather than silently guessing.
+By default, EcoCycle boots offline with `AI_PROVIDER=clip` using `MobileCLIP2-S0` (`clip_vision_s0.onnx` + `clip_text_embeddings.npy`). `GET /api/health` exposes `provider`, `provider_available`, `configured_model`, and `model_loaded` without leaking secrets. If model artifacts are missing, uploads fail loudly with HTTP `503`. Run [`render.yaml`](render.yaml) with `--workers 1` on 512 MB containers so ORT peak RSS (~168.6 MB) fits comfortably.
 
-The legacy `MobileNetV3-Large` ONNX model ([`backend/app/models_ml/waste_classifier.onnx`](backend/app/models_ml/waste_classifier.onnx)) is retained for offline CI and comparison (`python backend/ml/compare_onnx_vs_gemini.py`). To retrain the local ONNX baseline:
+To re-export `MobileCLIP2-S0` vision ONNX + updated prompt embeddings:
+```bash
+cd backend
+HF_HUB_OFFLINE=1 ml/.venv/bin/python ml/export_mobileclip_s0.py
+```
+
+The legacy `MobileNetV3-Large` ONNX model ([`backend/app/models_ml/waste_classifier.onnx`](backend/app/models_ml/waste_classifier.onnx)) and [`GeminiVisionClassifier`](backend/app/services/gemini_classifier.py) remain intact for benchmarking and comparison (`AI_PROVIDER=onnx` or `gemini`). To retrain the legacy MobileNetV3 baseline:
 ```bash
 cd backend
 python3 -m venv ml/.venv && source ml/.venv/bin/activate
@@ -126,7 +133,7 @@ See [`backend/ml/README.md`](backend/ml/README.md) and [`backend/ml/EVAL.md`](ba
 ## 7. Testing & CI
 
 ```bash
-# Backend test suite (96 unit/integration tests pass offline; 1 live Gemini smoke test runs if GEMINI_API_KEY is set)
+# Backend test suite (104 offline unit/integration tests pass without API keys; 1 opt-in live Gemini smoke test skipped by default)
 cd backend && source .venv/bin/activate && pytest -v
 
 # Frontend lint & build

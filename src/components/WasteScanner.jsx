@@ -99,7 +99,7 @@ function extractGuidanceFields(res) {
     category,
     indiaBin,
     confidence: typeof res?.confidence === 'number' ? res.confidence : null,
-    provider: res?.provider || (typeof res?.confidence === 'number' ? 'onnx' : 'gemini'),
+    provider: res?.provider || (typeof res?.confidence === 'number' ? 'clip' : 'gemini'),
     decisionStatus: res?.decision_status || (res?.is_low_confidence ? 'confirm_required' : 'verified'),
     confidenceLabel: res?.confidence_label || null,
     objectName: res?.object_name || fineClass || wasteType,
@@ -769,7 +769,9 @@ export default function WasteScanner({ onNavigateToReport }) {
                 {scanResult.top3.length > 0 && (
                   <Card>
                     <h3 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: '0.85rem' }}>
-                      {scanResult.provider === 'onnx' ? 'Top-3 Calibrated Predictions' : 'Taxonomy Match Details'}
+                      {(scanResult.provider === 'clip' || scanResult.provider === 'onnx')
+                        ? 'Top-3 Calibrated Visual Matches'
+                        : 'Taxonomy Match Details'}
                     </h3>
                     <div className="top3-list">
                       {scanResult.top3.map((pred, idx) => {

@@ -71,7 +71,7 @@ def validate_image_bytes(content: bytes) -> bool:
     response_model=WasteIdentificationResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Upload image, identify waste, and receive disposal guidance",
-    description="Validates uploaded image, runs active vision provider (Gemini Vision by default), maps against EcoCycle taxonomy & 333-item knowledge base, enforces hazard warnings, and persists report.",
+    description="Validates uploaded image, runs active vision provider (local offline MobileCLIP2-S0 by default), maps against EcoCycle taxonomy & 333-item knowledge base, enforces hazard warnings, and persists report.",
 )
 async def identify_waste(
     file: UploadFile = File(..., description="Waste image file (JPG, PNG, WEBP, max 5MB)"),

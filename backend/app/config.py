@@ -80,7 +80,11 @@ class Settings(BaseSettings):
     ]
 
     # AI / ML Classifier Configuration
-    AI_PROVIDER: str = "gemini"  # Primary: "gemini" | fallback/comparison: "onnx" | "development"
+    AI_PROVIDER: str = "clip"  # Primary offline: "clip" | alternatives: "gemini", "onnx", "development"
+    CLIP_ONNX_FILENAME: str = "clip_vision_s0.onnx"
+    CLIP_EMBEDDINGS_FILENAME: str = "clip_text_embeddings.npy"
+    CLIP_MODEL_CARD_FILENAME: str = "clip_model_card.json"
+    CLIP_CONFIDENCE_THRESHOLD: float = 0.42
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_MODEL: str = "gemini-2.5-flash"
     GEMINI_TIMEOUT_SECONDS: float = 25.0
@@ -128,9 +132,9 @@ class Settings(BaseSettings):
     @field_validator("AI_PROVIDER", mode="before")
     @classmethod
     def validate_ai_provider(cls, v: str) -> str:
-        prov = (v or "gemini").strip().lower()
-        if prov not in {"gemini", "onnx", "development"}:
-            raise ValueError("Invalid AI_PROVIDER. Expected 'gemini', 'onnx', or 'development'.")
+        prov = (v or "clip").strip().lower()
+        if prov not in {"clip", "gemini", "onnx", "development"}:
+            raise ValueError("Invalid AI_PROVIDER. Expected 'clip', 'gemini', 'onnx', or 'development'.")
         return prov
 
     @field_validator("CORS_ORIGINS", mode="before")

@@ -303,7 +303,9 @@ def test_gemini_end_to_end_kb_health_and_feedback(client: TestClient, normal_use
 
 
 def test_live_gemini_smoke_when_api_key_configured():
-    """Runs against the real Gemini Vision API ONLY when GEMINI_API_KEY is configured cleanly."""
+    """Runs against the real Gemini Vision API ONLY when explicitly opted in via RUN_LIVE_GEMINI_TEST=1."""
+    if os.environ.get("RUN_LIVE_GEMINI_TEST", "0") != "1":
+        pytest.skip("Live Gemini API smoke test disabled by default (offline mode; set RUN_LIVE_GEMINI_TEST=1 to run).")
     from app.config import get_settings
     key = (os.environ.get("GEMINI_API_KEY") or get_settings().GEMINI_API_KEY or "").strip()
     if not key or any(m in key.lower() for m in ("<set_", "your_api_key", "placeholder", "replace_with", "changeme")):

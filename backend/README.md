@@ -9,8 +9,9 @@ FastAPI backend service for **EcoCycle** ("Smart AI Assistant for Waste Disposal
 - **Python** (>= 3.10)
 - **FastAPI** + **Uvicorn**
 - **SQLAlchemy 2.x** + **Alembic** (SQLite & PostgreSQL compatible)
-- **Google Gen AI SDK (`google-genai`)** — Primary visual object identification via Gemini Vision (`gemini-2.5-flash`), validated by `taxonomy.json`
-- **ONNX Runtime** + **NumPy** + **Pillow** (`waste_classifier.onnx` retained as pluggable `AI_PROVIDER=onnx` comparison/local engine)
+- **MobileCLIP2-S0 Vision ONNX (`AI_PROVIDER="clip"`)** — Primary offline local zero-shot waste classifier (`clip_vision_s0.onnx` + `clip_text_embeddings.npy`, runtime requires only `onnxruntime`, `numpy`, `Pillow`)
+- **Google Gen AI SDK (`google-genai`)** — Optional cloud provider (`AI_PROVIDER="gemini"`) preserved for comparison
+- **Legacy ONNX (`waste_classifier.onnx`)** — Retained as pluggable `AI_PROVIDER="onnx"` comparison baseline
 - **slowapi** (rate limiting on authentication)
 - **bcrypt** + **PyJWT** (salted password hashing + HS256 JWTs)
 - **pytest** (isolated SQLite test suite)
@@ -29,7 +30,8 @@ pip install -r requirements.txt
 pip install -r requirements-dev.txt
 
 cp .env.example .env
-# Populate JWT_SECRET_KEY, ADMIN_EMAIL, strong ADMIN_PASSWORD, GEMINI_API_KEY, and GEMINI_MODEL in .env
+# Populate JWT_SECRET_KEY, ADMIN_EMAIL, and strong ADMIN_PASSWORD in .env
+# Default AI_PROVIDER="clip" runs 100% offline with zero API keys required.
 
 alembic upgrade head
 python -m app.seed_admin

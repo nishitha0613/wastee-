@@ -13,7 +13,7 @@ python -m app.seed_admin || {
 
 PORT="${PORT:-8000}"
 HOST="${HOST:-0.0.0.0}"
-WORKERS="${WORKERS:-2}"
+WORKERS="${WORKERS:-1}"
 
 echo "[STARTUP] Starting production Uvicorn server on http://${HOST}:${PORT} with ${WORKERS} workers..."
 exec uvicorn app.main:app --host "${HOST}" --port "${PORT}" --workers "${WORKERS}"

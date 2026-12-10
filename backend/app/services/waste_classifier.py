@@ -552,7 +552,11 @@ class DevelopmentWasteClassifier(BaseWasteClassifier):
 
 
 def _create_default_classifier(provider_override: Optional[str] = None) -> BaseWasteClassifier:
-    provider = (provider_override or getattr(settings, "AI_PROVIDER", "gemini") or "gemini").strip().lower()
+    provider = (provider_override or getattr(settings, "AI_PROVIDER", "clip") or "clip").strip().lower()
+
+    if provider == "clip":
+        from app.services.clip_classifier import LocalCLIPWasteClassifier
+        return LocalCLIPWasteClassifier()
 
     if provider == "gemini":
         from app.services.gemini_classifier import GeminiVisionClassifier
@@ -607,7 +611,7 @@ def get_model_health() -> Dict[str, Any]:
         elif isinstance(clf, DevelopmentWasteClassifier):
             provider_name = "development"
         else:
-            provider_name = getattr(settings, "AI_PROVIDER", "gemini")
+            provider_name = getattr(settings, "AI_PROVIDER", "clip")
 
     available = bool(clf.is_available())
     configured_model = getattr(clf, "model_version", None)
@@ -621,7 +625,8 @@ def get_model_health() -> Dict[str, Any]:
         "model_loaded": available,
         "model_version": configured_model,
         "model_used": getattr(clf, "display_provider", None) or (
-            f"Gemini Vision ({configured_model})" if provider_name == "gemini"
+            f"MobileCLIP2-S0 ({configured_model})" if provider_name == "clip"
+            else f"Gemini Vision ({configured_model})" if provider_name == "gemini"
             else f"ONNX ({configured_model})" if (provider_name == "onnx" and available)
             else "DevelopmentWasteClassifier (unavailable)"
         ),
