@@ -1,20 +1,21 @@
 # Smart AI Assistant for Waste Disposal Guidance (EcoCycle)
 
-A full-stack web application helping citizens and municipal authorities identify, segregate, report, and manage solid waste responsibly using a fine-tuned ONNX waste classifier, an India BBMP-aligned disposal knowledge base, and an administrative dispatch & analytics suite.
+A full-stack web application helping citizens and municipal authorities identify, segregate, report, and manage solid waste responsibly using **Google Gemini Vision API** (`google-genai`) paired with EcoCycle's canonical taxonomy, a 333-item India BBMP-aligned disposal knowledge base, and an administrative dispatch & analytics suite.
 
 ---
 
 ## 1. Project Overview
 
 **EcoCycle** bridges citizens and municipal sanitation operations:
-- **Citizens** upload or snap photos of waste items. A fine-tuned `MobileNetV3-Large` ONNX classifier identifies both the fine-grained item class (~30–40 classes) and top-level stream (`Organic`, `Plastic`, `Paper`, `Glass`, `Metal`, `E-Waste`, `Hazardous`, `Other`), applies calibrated confidence + safety warnings, enriches guidance with India BBMP bin placement (`Wet`, `Dry Recyclable`, `Sanitary`, `E-Waste`, `Hazardous`, `Reject-to-Landfill`), allows searching a **333-item** disposal knowledge base without a photo, lets citizens flag misclassifications for retraining, and supports GPS-pinned pickup requests.
+- **Citizens** upload or snap photos of waste items. **Gemini Vision** identifies the physical object, material, visible condition, multi-object scenes, and hazard cues using structured JSON output. EcoCycle's backend then deterministically maps the object through [`taxonomy.json`](backend/app/models_ml/taxonomy.json) into fine-grained classes and top-level streams (`Organic`, `Plastic`, `Paper`, `Glass`, `Metal`, `E-Waste`, `Hazardous`, `Other`) with India BBMP bin placement (`Wet`, `Dry Recyclable`, `Sanitary`, `E-Waste`, `Hazardous`, `Reject-to-Landfill`), enriches guidance from a **333-item** disposal knowledge base (also searchable by name without a photo), lets citizens flag misclassifications, and supports GPS-pinned pickup requests.
 - **Municipal Administrators** sign in at `#admin-login` to access a dedicated Operations Suite: Overview KPIs & charts, Collection Requests dispatch queue with strict state transitions + CSV export, Waste Reports audit, real OpenStreetMap Geospatial Map (Leaflet), Waste & Feedback Analytics, User Role/Activation governance, Feedback review & export, and an immutable Audit Log.
 
 ---
 
 ## 2. Features
 
-- **Fine-Tuned ONNX Waste Classifier**: Trained on merged public waste datasets (TrashNet, Garbage-12, TrashBox, TACO) using `timm` (`mobilenetv3_large_100`), calibrated with validation temperature scaling, Test-Time Augmentation (TTA), top-3 alternatives, margin/confidence gating to `Other`, and a mandatory `>= 0.30` hazardous/e-waste safety warning.
+- **Gemini Vision API (`google-genai`) Primary Engine**: Uses structured visual object identification (`gemini-2.5-flash` configurable via `GEMINI_MODEL`) without trusting arbitrary model-reported confidence percentages. Ambiguous, multi-object, or unknown objects fall back safely to `Other` (`Confirmation Required`) and never default to `Organic`. If Gemini is unavailable or rate-limited, `/api/waste/identify` returns HTTP `503` so the UI offers retry without silently falling back to less accurate legacy inference.
+- **Pluggable Provider Architecture**: Supports `AI_PROVIDER=gemini` (primary), `onnx` (legacy `MobileNetV3-Large` ONNX engine retained for offline testing & benchmarking), and `development`.
 - **India BBMP-Aligned Taxonomy & Knowledge Base**: Canonical [`taxonomy.json`](backend/app/models_ml/taxonomy.json) and 333-item [`item_knowledge_base.json`](backend/app/data/item_knowledge_base.json) powering `GET /api/waste/search?q=`.
 - **Human-in-the-Loop Feedback**: Citizens submit corrections via `POST /api/waste/reports/{id}/feedback`; admins approve/reject and export training folders via [`backend/ml/export_feedback.py`](backend/ml/export_feedback.py).
 - **Real-Time Request Lifecycle**: `Submitted` -> `Accepted` -> `Scheduled` -> `Collected` -> `Completed` (or `Rejected` with required reason).
@@ -39,7 +40,7 @@ A full-stack web application helping citizens and municipal authorities identify
 │   │   ├── data/                 # item_knowledge_base.json (333 items)
 │   │   ├── models/               # User, WasteReport, CollectionRequest, ClassificationFeedback, AdminAuditLog, ItemKnowledgeBase
 │   │   ├── routers/              # health, auth, waste, collection, admin_collection, admin
-│   │   └── services/             # ONNX classifier, knowledge_base, recycling/disposal guidance, storage
+│   │   └── services/             # gemini_classifier, waste_classifier (ONNX/provider registry), knowledge_base, guidance, storage
 │   ├── ml/                       # prepare_data.py, train.py, train_colab.ipynb, export_feedback.py, EVAL.md
 │   ├── alembic/                  # SQLite + PostgreSQL schema & data migrations
 │   └── tests/                    # Automated Pytest suite (isolated SQLite test DB)
@@ -60,7 +61,9 @@ source .venv/bin/activate
 pip install -r requirements.txt
 
 cp .env.example .env
-# Edit backend/.env to set JWT_SECRET_KEY, ADMIN_EMAIL, and a strong ADMIN_PASSWORD
+# Edit backend/.env to set:
+#   JWT_SECRET_KEY, ADMIN_EMAIL, ADMIN_PASSWORD
+#   AI_PROVIDER="gemini", GEMINI_API_KEY, GEMINI_MODEL="gemini-2.5-flash"
 
 alembic upgrade head
 python -m app.seed_admin
@@ -89,17 +92,26 @@ Configure in `backend/.env` (never commit real secrets or passwords):
 | `JWT_SECRET_KEY` | 32+ char cryptographic secret (`openssl rand -hex 32`) |
 | `ADMIN_EMAIL` | Admin email used by `python -m app.seed_admin` |
 | `ADMIN_PASSWORD` | Strong password (>= 10 chars, mixed case, digit, symbol) for `seed_admin` |
-| `AI_MODEL_PATH` | Path to ONNX model (`app/models_ml/waste_classifier.onnx`) |
-| `AI_CONFIDENCE_THRESHOLD` | Minimum calibrated probability before routing to `Other` (`0.60`) |
-| `ENABLE_CLIP_VERIFIER` | Optional zero-shot verifier (`false` by default for free-tier RAM limits) |
+| `AI_PROVIDER` | `gemini` (primary), `onnx` (local comparison), or `development` |
+| `GEMINI_API_KEY` | Google AI Studio API key (`https://aistudio.google.com/apikey`) — backend only, NEVER expose in Vite/React |
+| `GEMINI_MODEL` | Supported Gemini vision model (`gemini-2.5-flash`) |
+| `GEMINI_TIMEOUT_SECONDS` | Request timeout for Gemini Vision calls (`25.0`) |
+| `AI_MODEL_PATH` | Path to comparison ONNX model (`app/models_ml/waste_classifier.onnx`) |
+| `AI_CONFIDENCE_THRESHOLD` | Minimum calibrated probability for ONNX provider before routing to `Other` (`0.60`) |
+| `ENABLE_CLIP_VERIFIER` | Optional zero-shot verifier (`false` by default) |
+
+### Obtaining a Gemini API Key (Google AI Studio)
+1. Visit [Google AI Studio](https://aistudio.google.com/apikey) and sign in with your Google account.
+2. Click **Create API key** and select or create a Google Cloud project.
+3. Copy the generated key into `backend/.env` as `GEMINI_API_KEY=...` (keep `.env` untracked; never put it in `VITE_*` variables).
 
 ---
 
-## 6. AI Model & Retraining
+## 6. AI Provider, Taxonomy & Comparison
 
-The trained ONNX model (`backend/app/models_ml/waste_classifier.onnx`) loads automatically at startup (`GET /api/health` exposes `model_loaded` and `model_version`). If missing, `DevelopmentWasteClassifier` logs an `ERROR` and safely returns `Other` (`model unavailable`) instead of guessing.
+By default, EcoCycle boots with `AI_PROVIDER=gemini` (`GET /api/health` exposes `provider`, `provider_available`, `configured_model`, and `model_loaded` without leaking secrets). If `GEMINI_API_KEY` is missing or the API is rate-limited/timed out, uploads return HTTP `503` with a retry prompt rather than silently guessing.
 
-To prepare datasets and retrain locally or on Google Colab:
+The legacy `MobileNetV3-Large` ONNX model ([`backend/app/models_ml/waste_classifier.onnx`](backend/app/models_ml/waste_classifier.onnx)) is retained for offline CI and comparison (`python backend/ml/compare_onnx_vs_gemini.py`). To retrain the local ONNX baseline:
 ```bash
 cd backend
 python3 -m venv ml/.venv && source ml/.venv/bin/activate
@@ -114,7 +126,7 @@ See [`backend/ml/README.md`](backend/ml/README.md) and [`backend/ml/EVAL.md`](ba
 ## 7. Testing & CI
 
 ```bash
-# Backend test suite (81 tests across auth, RBAC, migrations, admin API, and real ONNX inference)
+# Backend test suite (96 unit/integration tests pass offline; 1 live Gemini smoke test runs if GEMINI_API_KEY is set)
 cd backend && source .venv/bin/activate && pytest -v
 
 # Frontend lint & build

@@ -9,7 +9,8 @@ FastAPI backend service for **EcoCycle** ("Smart AI Assistant for Waste Disposal
 - **Python** (>= 3.10)
 - **FastAPI** + **Uvicorn**
 - **SQLAlchemy 2.x** + **Alembic** (SQLite & PostgreSQL compatible)
-- **ONNX Runtime** + **NumPy** + **Pillow** (`waste_classifier.onnx` fine-grained neural classifier)
+- **Google Gen AI SDK (`google-genai`)** — Primary visual object identification via Gemini Vision (`gemini-2.5-flash`), validated by `taxonomy.json`
+- **ONNX Runtime** + **NumPy** + **Pillow** (`waste_classifier.onnx` retained as pluggable `AI_PROVIDER=onnx` comparison/local engine)
 - **slowapi** (rate limiting on authentication)
 - **bcrypt** + **PyJWT** (salted password hashing + HS256 JWTs)
 - **pytest** (isolated SQLite test suite)
@@ -28,7 +29,7 @@ pip install -r requirements.txt
 pip install -r requirements-dev.txt
 
 cp .env.example .env
-# Populate JWT_SECRET_KEY, ADMIN_EMAIL, and strong ADMIN_PASSWORD in .env
+# Populate JWT_SECRET_KEY, ADMIN_EMAIL, strong ADMIN_PASSWORD, GEMINI_API_KEY, and GEMINI_MODEL in .env
 
 alembic upgrade head
 python -m app.seed_admin
@@ -54,7 +55,7 @@ pytest -v
 
 ## Key API Groups (`/api`)
 
-- **Health**: `GET /api/health` (`model_loaded`, `model_version`, `taxonomy_classes`, `kb_items`)
+- **Health**: `GET /api/health` (`provider`, `provider_available`, `configured_model`, `model_loaded`, `model_version`, `taxonomy_classes`, `kb_items`)
 - **Auth**: `POST /api/auth/register`, `POST /api/auth/login` (rate-limited `5/min`), `POST /api/auth/change-password`, `GET /api/auth/me`
 - **Waste & Knowledge Base**: `POST /api/waste/identify`, `GET /api/waste/search?q=`, `GET /api/waste/taxonomy`, `POST /api/waste/reports/{id}/feedback`, `GET/DELETE /api/waste/reports`
 - **Citizen Collection**: `POST/GET/DELETE /api/collection-requests` (supports optional `lat`/`lng`)

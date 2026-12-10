@@ -43,6 +43,10 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:4173,http://127.0.0.1:3000,http://127.0.0.1:4173}
       MAX_UPLOAD_SIZE: 5242880
+      AI_PROVIDER: ${AI_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_TIMEOUT_SECONDS: ${GEMINI_TIMEOUT_SECONDS:-25.0}
       AI_CONFIDENCE_THRESHOLD: 0.60
       ENABLE_CLIP_VERIFIER: ${ENABLE_CLIP_VERIFIER:-false}
       ADMIN_NAME: ${ADMIN_NAME:-System Administrator}
